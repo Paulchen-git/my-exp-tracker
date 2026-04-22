@@ -13,6 +13,92 @@ const state = {
 };
 
 const STATE_POLL_MS = 100;  // Fast polling like MLHeart
+const THEME_STORAGE_KEY = 'esp.dashboard.theme';
+
+function cssVar(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function buildLayout() {
+  const grid = cssVar('--border', '#1e2d3d');
+  const axisText = cssVar('--tx-dim', '#475569');
+  const fontText = cssVar('--tx-mid', '#94a3b8');
+  const text = cssVar('--tx', '#f1f5f9');
+  const hoverBg = document.documentElement.dataset.theme === 'light' ? '#ffffff' : '#111827';
+
+  return {
+    paper_bgcolor: 'transparent',
+    plot_bgcolor:  'transparent',
+    font: { color: fontText, family: 'Inter, system-ui, sans-serif', size: 11 },
+    margin: { t: 8, b: 44, l: 54, r: 12, pad: 0 },
+    xaxis: {
+      gridcolor: grid,
+      linecolor: grid,
+      tickcolor: grid,
+      tickfont:  { color: axisText, size: 10 },
+      title: { text: 'Step', font: { color: axisText, size: 10 }, standoff: 6 },
+      zeroline: false,
+      showspikes: false,
+    },
+    yaxis: {
+      gridcolor: grid,
+      linecolor: grid,
+      tickcolor: grid,
+      tickfont:  { color: axisText, size: 10 },
+      zeroline: false,
+      showspikes: false,
+    },
+    legend: {
+      bgcolor:     'transparent',
+      font:        { color: fontText, size: 11 },
+      orientation: 'h',
+      y: -0.22, x: 0,
+    },
+    hovermode: 'x unified',
+    hoverlabel: {
+      bgcolor:    hoverBg,
+      bordercolor:grid,
+      font:       { color: text, family: '"JetBrains Mono", monospace', size: 11 },
+      namelength: -1,
+    },
+  };
+}
+
+function syncThemeButton(theme) {
+  const btn = document.getElementById('btn-theme');
+  if (!btn) return;
+  const icon = btn.querySelector('.theme-icon');
+  const label = btn.querySelector('.theme-label');
+  const nextTheme = theme === 'dark' ? 'light' : 'dark';
+  if (icon) icon.textContent = nextTheme === 'light' ? '☀' : '🌙';
+  if (label) label.textContent = nextTheme === 'light' ? 'Light' : 'Dark';
+  btn.setAttribute('aria-label', `Switch to ${nextTheme} theme`);
+  btn.setAttribute('title', `Switch to ${nextTheme} theme`);
+}
+
+function applyTheme(theme, { persist = true } = {}) {
+  const safeTheme = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = safeTheme;
+  if (persist) localStorage.setItem(THEME_STORAGE_KEY, safeTheme);
+  syncThemeButton(safeTheme);
+
+  if (Object.keys(state.series).length > 0) {
+    const groups = groupByBase(state.series);
+    for (const [group, names] of Object.entries(groups)) updateChart(group, names);
+  }
+}
+
+function initTheme() {
+  const stored = localStorage.getItem(THEME_STORAGE_KEY);
+  if (stored === 'dark' || stored === 'light') {
+    applyTheme(stored, { persist: false });
+    return;
+  }
+
+  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+  applyTheme(prefersLight ? 'light' : 'dark', { persist: false });
+}
 
 function _pulse(el, cls = 'is-updating') {
   if (!el) return;
@@ -21,43 +107,6 @@ function _pulse(el, cls = 'is-updating') {
 }
 
 // ─── Plotly theme ───────────────────────────────
-
-const LAYOUT = {
-  paper_bgcolor: 'transparent',
-  plot_bgcolor:  'transparent',
-  font: { color: '#94a3b8', family: 'Inter, system-ui, sans-serif', size: 11 },
-  margin: { t: 8, b: 44, l: 54, r: 12, pad: 0 },
-  xaxis: {
-    gridcolor: '#1e2d3d',
-    linecolor: '#1e2d3d',
-    tickcolor: '#1e2d3d',
-    tickfont:  { color: '#475569', size: 10 },
-    title: { text: 'Step', font: { color: '#475569', size: 10 }, standoff: 6 },
-    zeroline: false,
-    showspikes: false,
-  },
-  yaxis: {
-    gridcolor: '#1e2d3d',
-    linecolor: '#1e2d3d',
-    tickcolor: '#1e2d3d',
-    tickfont:  { color: '#475569', size: 10 },
-    zeroline: false,
-    showspikes: false,
-  },
-  legend: {
-    bgcolor:     'transparent',
-    font:        { color: '#94a3b8', size: 11 },
-    orientation: 'h',
-    y: -0.22, x: 0,
-  },
-  hovermode: 'x unified',
-  hoverlabel: {
-    bgcolor:    '#111827',
-    bordercolor:'#1e2d3d',
-    font:       { color: '#f1f5f9', family: '"JetBrains Mono", monospace', size: 11 },
-    namelength: -1,
-  },
-};
 
 const PCONFIG = { responsive: true, displayModeBar: false };
 
@@ -159,12 +208,12 @@ function traces(names) {
 
 function mountChart(group, names) {
   const el = document.getElementById(`chart-${group}`);
-  if (el) Plotly.newPlot(el, traces(names), LAYOUT, PCONFIG);
+  if (el) Plotly.newPlot(el, traces(names), buildLayout(), PCONFIG);
 }
 
 function updateChart(group, names) {
   const el = document.getElementById(`chart-${group}`);
-  if (el) Plotly.react(el, traces(names), LAYOUT, PCONFIG);
+  if (el) Plotly.react(el, traces(names), buildLayout(), PCONFIG);
 }
 
 // ─── Render helpers ─────────────────────────────
@@ -456,7 +505,16 @@ function setConnState(ok) {
 // ─── Boot ────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+
   loadRuns();
+
+  const themeBtn = document.getElementById('btn-theme');
+  themeBtn?.addEventListener('click', () => {
+    const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    applyTheme(current === 'dark' ? 'light' : 'dark');
+  });
+
   document.getElementById('btn-refresh').addEventListener('click', () => {
     loadRuns();
     refreshState();
