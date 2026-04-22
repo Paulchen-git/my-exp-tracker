@@ -19,6 +19,9 @@
   --g1:          #22c55e;
   --g2:          #4ade80;
   --g3:          #86efac;
+  --g4:          #10b981;
+  --g5:          #84cc16;
+  --g6:          #14532d;
 
   /* Text — white-first */
   --tx:          #f1f5f9;
@@ -49,7 +52,7 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   justify-content: space-between;
   height: 56px;
   padding: 0 20px;
-  background: linear-gradient(135deg, #0d1117 0%, #0c1a14 60%, #0d1117 100%);
+  background: linear-gradient(120deg, #0d1117 0%, #0d1e17 42%, #13271d 68%, #0d1117 100%);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   gap: 12px;
@@ -62,7 +65,7 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   position: absolute;
   bottom: 0; left: 0; right: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent 0%, rgba(34,197,94,.35) 40%, rgba(34,197,94,.15) 70%, transparent 100%);
+  background: linear-gradient(to right, transparent 0%, rgba(16,185,129,.45) 30%, rgba(132,204,22,.35) 60%, transparent 100%);
 }
 
 .header-brand { display: flex; align-items: center; gap: 12px; }
@@ -131,8 +134,8 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
 }
 .run-card:hover  { background: var(--card-hi); border-color: var(--border-soft); transform: translateY(-1px); }
 .run-card.active {
-  background: linear-gradient(135deg, #111827 0%, #0f1e14 100%);
-  border-color: rgba(34,197,94,.25);
+  background: linear-gradient(135deg, #111827 0%, #10251b 52%, #172b1f 100%);
+  border-color: rgba(16,185,129,.4);
 }
 
 .run-card-name {
@@ -181,16 +184,16 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   padding: 3px 9px;
   border-radius: 20px;
   font-size: 10px; font-weight: 700;
-  color: var(--g1);
-  background: rgba(34,197,94,.08);
-  border: 1px solid rgba(34,197,94,.25);
+  color: var(--g2);
+  background: linear-gradient(135deg, rgba(34,197,94,.12) 0%, rgba(16,185,129,.12) 60%, rgba(132,204,22,.12) 100%);
+  border: 1px solid rgba(16,185,129,.35);
   letter-spacing: .06em;
   text-transform: uppercase;
 }
 .live-dot {
   width: 6px; height: 6px;
   border-radius: 50%;
-  background: var(--g1);
+  background: var(--g4);
   animation: blink 1.4s ease-in-out infinite;
 }
 
@@ -285,7 +288,7 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   margin-bottom: 4px;
 }
 .stat-card {
-  background: linear-gradient(135deg, var(--card) 0%, #0e1a12 100%);
+  background: linear-gradient(145deg, #101923 0%, #102117 52%, #13261d 100%);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 10px 16px;
@@ -305,7 +308,7 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent, rgba(34,197,94,.4), transparent);
+  background: linear-gradient(to right, transparent 0%, rgba(34,197,94,.4) 35%, rgba(16,185,129,.45) 60%, rgba(132,204,22,.35) 80%, transparent 100%);
 }
 .stat-name {
   font-size: 10px; color: var(--tx-dim);
@@ -324,7 +327,7 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   gap: 16px;
 }
 .chart-card {
-  background: linear-gradient(160deg, var(--card) 0%, #0b1019 100%);
+  background: linear-gradient(160deg, #111827 0%, #0f1a24 45%, #0e1d18 100%);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 16px 16px 8px;
@@ -341,7 +344,7 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   animation: card-in .35s ease both;
 }
 .chart-card.is-updating {
-  border-color: rgba(34,197,94,.4);
+  border-color: rgba(16,185,129,.55);
 }
 
 .metric-stats.is-updating .stat-card {
@@ -364,7 +367,7 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent 0%, rgba(34,197,94,.3) 50%, transparent 100%);
+  background: linear-gradient(to right, transparent 0%, rgba(34,197,94,.35) 30%, rgba(16,185,129,.45) 55%, rgba(132,204,22,.35) 75%, transparent 100%);
 }
 .chart-title {
   font-size: 12px; font-weight: 600;

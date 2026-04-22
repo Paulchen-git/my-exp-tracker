@@ -61,13 +61,17 @@ const LAYOUT = {
 
 const PCONFIG = { responsive: true, displayModeBar: false };
 
-const COLORS = ['#22c55e', '#4ade80', '#86efac', '#bef264', '#a3e635', '#84cc16', '#65a30d'];
+const COLORS = [
+  '#22c55e', '#10b981', '#84cc16', '#14b8a6', '#0ea5e9', '#3b82f6', '#6366f1',
+  '#a855f7', '#d946ef', '#ec4899', '#f97316', '#f59e0b', '#eab308', '#06b6d4',
+  '#16a34a', '#65a30d', '#059669', '#0284c7'
+];
 
 function lineColor(name) {
   const pre = name.split('/')[0].toLowerCase();
-  if (pre === 'train')                      return COLORS[0];
-  if (pre === 'val' || pre === 'validation') return COLORS[1];
-  if (pre === 'test')                        return COLORS[2];
+  if (pre === 'train')                      return '#22c55e';
+  if (pre === 'val' || pre === 'validation') return '#14b8a6';
+  if (pre === 'test')                        return '#84cc16';
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) & 0xffff;
   return COLORS[3 + (h % (COLORS.length - 3))];
