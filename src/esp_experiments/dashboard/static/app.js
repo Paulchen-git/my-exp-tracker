@@ -1,14 +1,24 @@
 /* ═══════════════════════════════════
-   ESP Experiments — Dashboard JS
+   ESP Experiments — Dashboard JS (MLHeart Pattern)
 ═══════════════════════════════════ */
 
 const state = {
   runs: [],
   activeRunId: null,
   activeRunStatus: null,
-  metrics: {},   // { metricName: { steps: [], values: [] } }
-  eventSource: null,
+  activeRunStartTime: null,
+  series: {},       // { metricName: [{step, value, timestamp}, ...] }
+  _durTicker: null,
+  _stateFetchInFlight: false,
 };
+
+const STATE_POLL_MS = 100;  // Fast polling like MLHeart
+
+function _pulse(el, cls = 'is-updating') {
+  if (!el) return;
+  el.classList.remove(cls);
+  requestAnimationFrame(() => el.classList.add(cls));
+}
 
 // ─── Plotly theme ───────────────────────────────
 
@@ -99,9 +109,9 @@ function badge(status) {
 }
 
 // group metric names by base label (after last /)
-function groupByBase(metrics) {
+function groupByBase(series) {
   const g = {};
-  for (const name of Object.keys(metrics)) {
+  for (const name of Object.keys(series)) {
     const parts = name.split('/');
     const base  = parts.length > 1 ? parts[parts.length - 1] : name;
     (g[base] = g[base] || []).push(name);
@@ -109,18 +119,38 @@ function groupByBase(metrics) {
   return g;
 }
 
+// ─── Live duration ticker ────────────────────────
+
+function _startDurTicker(startIso) {
+  _stopDurTicker();
+  state._durTicker = setInterval(() => {
+    const el = document.getElementById('dur-val');
+    if (!el) { _stopDurTicker(); return; }
+    el.textContent = fmtDur(startIso, null);
+  }, 1000);
+}
+
+function _stopDurTicker() {
+  if (state._durTicker) { clearInterval(state._durTicker); state._durTicker = null; }
+}
+
 // ─── Plotly helpers ─────────────────────────────
 
-function traces(names) {
-  return names.map(name => ({
-    x:    state.metrics[name]?.steps  || [],
-    y:    state.metrics[name]?.values || [],
+function seriesTrace(name) {
+  const data = state.series[name] || [];
+  return {
+    x:    data.map(p => p.step),
+    y:    data.map(p => p.value),
     name,
     type: 'scatter',
     mode: 'lines+markers',
     line:   { color: lineColor(name), width: 2, shape: 'spline', smoothing: 0.7 },
     marker: { color: lineColor(name), size: 3 },
-  }));
+  };
+}
+
+function traces(names) {
+  return names.map(seriesTrace);
 }
 
 function mountChart(group, names) {
@@ -128,7 +158,7 @@ function mountChart(group, names) {
   if (el) Plotly.newPlot(el, traces(names), LAYOUT, PCONFIG);
 }
 
-function refreshChart(group, names) {
+function updateChart(group, names) {
   const el = document.getElementById(`chart-${group}`);
   if (el) Plotly.react(el, traces(names), LAYOUT, PCONFIG);
 }
@@ -136,14 +166,13 @@ function refreshChart(group, names) {
 // ─── Render helpers ─────────────────────────────
 
 function renderStatCards() {
-  return Object.entries(state.metrics).map(([name, d]) => {
-    const last = d.values[d.values.length - 1];
-    const step = d.steps[d.steps.length - 1];
+  return Object.entries(state.series).map(([name, data]) => {
+    const last = data[data.length - 1];
     return `
       <div class="stat-card">
         <div class="stat-name" title="${esc(name)}">${esc(name)}</div>
-        <div class="stat-val" style="color:${lineColor(name)}">${fmtVal(last)}</div>
-        <div class="stat-step">step ${step}</div>
+        <div class="stat-val" style="color:${lineColor(name)}">${fmtVal(last.value)}</div>
+        <div class="stat-step">step ${last.step}</div>
       </div>`;
   }).join('');
 }
@@ -179,8 +208,8 @@ function renderNoMetrics(status) {
 // ─── Main panel render ───────────────────────────
 
 function renderDetail(run) {
-  const groups     = groupByBase(state.metrics);
-  const hasMetrics = Object.keys(state.metrics).length > 0;
+  const groups     = groupByBase(state.series);
+  const hasMetrics = Object.keys(state.series).length > 0;
   const dur        = fmtDur(run.start_time, run.end_time);
 
   document.getElementById('main').innerHTML = `
@@ -211,6 +240,12 @@ function renderDetail(run) {
   if (hasMetrics) {
     for (const [g, names] of Object.entries(groups)) mountChart(g, names);
   }
+
+  if (run.status === 'RUNNING') {
+    _startDurTicker(run.start_time);
+  } else {
+    _stopDurTicker();
+  }
 }
 
 function renderConfigSection(config) {
@@ -236,6 +271,7 @@ function renderSidebar(runs) {
     el.innerHTML = '<div class="placeholder-msg">No experiments yet</div>';
     return;
   }
+  const prevScroll = el.scrollTop;
   el.innerHTML = runs.map(r => `
     <div class="run-card${r.id === state.activeRunId ? ' active' : ''}"
          data-id="${r.id}" onclick="selectRun(${r.id})">
@@ -246,86 +282,107 @@ function renderSidebar(runs) {
       </div>
       <div class="run-card-time">${fmtDate(r.start_time)} · ${fmtDur(r.start_time, r.end_time)}</div>
     </div>`).join('');
+  el.scrollTop = prevScroll;
 }
 
-// ─── SSE streaming ───────────────────────────────
+// ─── Poll and refresh state ──────────────────────
 
-function startStream(runId) {
-  if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
+async function refreshState() {
+  if (state._stateFetchInFlight) return;
+  if (!state.activeRunId) return;
 
-  const es = new EventSource(`/api/runs/${runId}/stream`);
-  state.eventSource = es;
+  state._stateFetchInFlight = true;
+  try {
+    const params = new URLSearchParams();
+    params.set('run_id', state.activeRunId);
+    const res = await fetch(`/api/state?${params.toString()}`, { cache: 'no-store' });
+    if (!res.ok) {
+      setConnState(false);
+      return;
+    }
+    setConnState(true);
 
-  es.onmessage = (ev) => {
-    const data = JSON.parse(ev.data);
-    if (data.error) { es.close(); state.eventSource = null; return; }
+    const data = await res.json();
+    if (state.activeRunId !== parseInt(data.selected_id || 0)) return;  // user switched
 
-    // Merge new metric data into state
-    let changed = false;
-    for (const [name, md] of Object.entries(data.new_metrics || {})) {
-      if (!state.metrics[name]) state.metrics[name] = { steps: [], values: [] };
-      state.metrics[name].steps.push(...md.steps);
-      state.metrics[name].values.push(...md.values);
-      changed = true;
+    // Update sidebar runs
+    const runsChanged = _runsChanged(data.runs || []);
+    if (runsChanged) {
+      state.runs = data.runs || [];
+      renderSidebar(state.runs);
     }
 
-    if (changed) {
+    // Update selected run detail
+    if (data.selected_run) {
+      state.activeRunStatus = data.selected_run.status;
+      state.activeRunStartTime = data.selected_run.start_time;
+      const oldMetricCount = Object.keys(state.series).length;
+      const newMetricCount = Object.keys(data.series || {}).length;
+
+      // Merge new series data
+      state.series = data.series || {};
+
+      // First metrics arriving?
       const placeholder = document.getElementById('no-metrics-ph');
-      if (placeholder) {
-        // First metrics arriving — rebuild section
+      if (oldMetricCount === 0 && newMetricCount > 0) {
         const section = document.getElementById('metrics-section');
-        const groups  = groupByBase(state.metrics);
+        const groups  = groupByBase(state.series);
         section.innerHTML = renderChartsSection(groups);
         for (const [g, names] of Object.entries(groups)) mountChart(g, names);
-      } else {
-        // Ensure new chart cards exist for new metric names
-        const groups = groupByBase(state.metrics);
+      } else if (newMetricCount > 0 && !placeholder) {
+        // Update existing charts
+        const groups = groupByBase(state.series);
         const grid   = document.getElementById('charts-grid');
         if (grid) {
+          // Ensure chart cards exist for all metric groups
           for (const [g, names] of Object.entries(groups)) {
             if (!document.getElementById(`chart-${g}`)) {
               const card = document.createElement('div');
-              card.className = 'chart-card';
+              card.className = 'chart-card entered';
               card.innerHTML = `<div class="chart-title">${esc(g)}</div><div class="chart-wrap" id="chart-${esc(g)}"></div>`;
               grid.appendChild(card);
               mountChart(g, names);
             } else {
-              refreshChart(g, names);
+              // Update existing chart
+              updateChart(g, names);
             }
           }
         }
         const statsEl = document.getElementById('metric-stats');
         if (statsEl) statsEl.innerHTML = renderStatCards();
       }
-    }
 
-    if (data.status !== 'RUNNING') {
-      es.close();
-      state.eventSource = null;
-      state.activeRunStatus = data.status;
-      document.getElementById('live-badge')?.remove();
+      // Update duration
+      const durEl = document.getElementById('dur-val');
+      if (durEl) durEl.textContent = fmtDur(state.activeRunStartTime, data.selected_run.end_time);
+
+      // Update status badge
       const b = document.getElementById('run-badge');
-      if (b) b.innerHTML = badge(data.status);
-      loadRuns();  // refresh sidebar
-    }
-  };
+      if (b) b.innerHTML = badge(data.selected_run.status);
 
-  es.onerror = () => {
-    es.close();
-    state.eventSource = null;
-    document.getElementById('live-badge')?.remove();
-    const b = document.getElementById('run-badge');
-    if (b) b.insertAdjacentHTML('afterend', '<span class="stream-error" style="color:#f87171;font-size:0.8em;margin-left:6px">⚠ stream disconnected</span>');
-  };
+      // Update live badge
+      if (data.selected_run.status === 'RUNNING') {
+        _startDurTicker(state.activeRunStartTime);
+      } else {
+        _stopDurTicker();
+      }
+    }
+  } catch (e) {
+    console.error('State fetch failed:', e);
+    setConnState(false);
+  } finally {
+    state._stateFetchInFlight = false;
+  }
 }
 
 // ─── Select a run ────────────────────────────────
 
 async function selectRun(runId) {
-  if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
-  state.activeRunId     = runId;
-  state.activeRunStatus = null;
-  state.metrics         = {};
+  _stopDurTicker();
+  state.activeRunId       = runId;
+  state.activeRunStatus   = null;
+  state.activeRunStartTime = null;
+  state.series            = {};
 
   document.querySelectorAll('.run-card').forEach(el =>
     el.classList.toggle('active', parseInt(el.dataset.id) === runId));
@@ -333,65 +390,28 @@ async function selectRun(runId) {
   document.getElementById('main').innerHTML = '<div class="loading">Loading…</div>';
 
   try {
-    const res = await fetch(`/api/runs/${runId}`);
+    // Fetch full state for this run
+    const params = new URLSearchParams();
+    params.set('run_id', runId);
+    const res = await fetch(`/api/state?${params.toString()}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const run = await res.json();
+    const data = await res.json();
 
     if (state.activeRunId !== runId) return;  // user switched while fetching
 
-    for (const [name, d] of Object.entries(run.metrics || {})) {
-      state.metrics[name] = { steps: [...d.steps], values: [...d.values] };
-    }
+    state.series = data.series || {};
+    state.activeRunStatus = data.selected_run?.status;
+    state.activeRunStartTime = data.selected_run?.start_time;
 
-    state.activeRunStatus = run.status;
-    renderDetail(run);
-    if (run.status === 'RUNNING') startStream(runId);
+    if (data.selected_run) {
+      renderDetail(data.selected_run);
+    } else {
+      document.getElementById('main').innerHTML = '<div class="error-msg">Run not found</div>';
+    }
   } catch (e) {
     if (state.activeRunId !== runId) return;
     document.getElementById('main').innerHTML = `<div class="error-msg">Failed to load run: ${esc(e.message)}</div>`;
   }
-}
-
-// ─── Soft-refresh active run (no full re-render) ─
-
-async function refreshActiveRun() {
-  if (!state.activeRunId || state.eventSource) return;
-  if (state.activeRunStatus === 'FINISHED' || state.activeRunStatus === 'FAILED') return;
-  const runId = state.activeRunId;
-  try {
-    const res = await fetch(`/api/runs/${runId}`);
-    if (!res.ok) return;
-    const run = await res.json();
-    if (state.activeRunId !== runId) return;  // user switched while fetching
-
-    for (const [name, d] of Object.entries(run.metrics || {})) {
-      state.metrics[name] = { steps: [...d.steps], values: [...d.values] };
-    }
-
-    const hasMetrics = Object.keys(state.metrics).length > 0;
-    const placeholder = document.getElementById('no-metrics-ph');
-
-    if (hasMetrics && placeholder) {
-      const section = document.getElementById('metrics-section');
-      const groups  = groupByBase(state.metrics);
-      section.innerHTML = renderChartsSection(groups);
-      for (const [g, names] of Object.entries(groups)) mountChart(g, names);
-    } else if (hasMetrics) {
-      const groups = groupByBase(state.metrics);
-      for (const [g, names] of Object.entries(groups)) refreshChart(g, names);
-      const statsEl = document.getElementById('metric-stats');
-      if (statsEl) statsEl.innerHTML = renderStatCards();
-    }
-
-    const b = document.getElementById('run-badge');
-    if (b) b.innerHTML = badge(run.status);
-
-    const durEl = document.getElementById('dur-val');
-    if (durEl) durEl.textContent = fmtDur(run.start_time, run.end_time);
-
-    state.activeRunStatus = run.status;
-    if (run.status === 'RUNNING') startStream(run.id);
-  } catch { /* ignore */ }
 }
 
 function _runsChanged(next) {
@@ -404,12 +424,16 @@ function _runsChanged(next) {
 
 async function loadRuns() {
   try {
-    const res  = await fetch('/api/runs');
+    const res  = await fetch('/api/runs', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const runs = await res.json();
-    if (_runsChanged(runs)) {
+    const changed = _runsChanged(runs);
+    if (changed) {
       state.runs = runs;
       renderSidebar(runs);
     }
+    // Auto-select most recent run on first load
+    if (!state.activeRunId && runs.length) selectRun(runs[0].id);
     setConnState(true);
   } catch {
     document.getElementById('run-list').innerHTML = '<div class="placeholder-msg">Connection error</div>';
@@ -431,8 +455,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadRuns();
   document.getElementById('btn-refresh').addEventListener('click', () => {
     loadRuns();
-    if (state.activeRunId) selectRun(state.activeRunId);
+    refreshState();
   });
-  setInterval(loadRuns, 5000);
-  setInterval(refreshActiveRun, 2000);
+  setInterval(refreshState, STATE_POLL_MS);
 });

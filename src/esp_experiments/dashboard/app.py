@@ -1,16 +1,14 @@
 import json
 import os
 import threading
-import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
 import psycopg2
-import psycopg2.extensions
 import psycopg2.extras
 import psycopg2.pool
-from flask import Flask, Response, jsonify, render_template, stream_with_context
+from flask import Flask, Response, jsonify, render_template, request
 
 app = Flask(__name__)
 
@@ -69,8 +67,156 @@ def index() -> str:
     return render_template("index.html")
 
 
+@app.route("/api/state")
+def api_state() -> Response | tuple[Response, int]:
+    """Return complete dashboard state: runs list + detailed data for selected run.
+
+    Returns:
+        Dict with keys:
+        - runs: List of runs with basic info (id, name, status, start_time, end_time, config, metric_count, max_step).
+        - selected_id: ID of the currently selected run (or null if none).
+        - selected_run: Detailed info for the selected run (id, name, status, start_time, end_time, config) or null if
+        no run selected.
+        - metrics: List of all metrics for the selected run, each with (id, run_id, metric_name, step, value, timestamp
+        ).
+        - series: Dict mapping metric_name to list of {step, value, timestamp} for that metric, for easier plotting.
+    """
+    try:
+        selected_id = None
+        try:
+            selected_id = int(request.args.get("run_id") or "")
+        except (TypeError, ValueError):
+            pass
+
+        with get_db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                # Fetch all runs for sidebar
+                cur.execute("""
+                    SELECT r.id, r.name, r.status, r.start_time, r.end_time, r.config,
+                           COUNT(m.id) AS metric_count,
+                           MAX(m.step)  AS max_step
+                    FROM runs r
+                    LEFT JOIN metrics m ON r.id = m.run_id
+                    GROUP BY r.id, r.name, r.status, r.start_time, r.end_time, r.config
+                    ORDER BY r.start_time DESC
+                """)
+                runs_rows = cur.fetchall()
+
+                # Fetch selected run detail if specified
+                selected_run = None
+                metrics = []
+                series = {}
+
+                if selected_id is not None:
+                    cur.execute("SELECT * FROM runs WHERE id = %s", (selected_id,))
+                    selected_run = cur.fetchone()
+                    if selected_run:
+                        # Fetch metrics for this run
+                        cur.execute(
+                            """
+                            SELECT metric_name, step, value, timestamp
+                            FROM metrics
+                            WHERE run_id = %s
+                            ORDER BY metric_name, step, timestamp
+                            """,
+                            (selected_id,),
+                        )
+                        metrics_rows = cur.fetchall()
+                        metrics = [
+                            {
+                                "id": i,
+                                "run_id": selected_id,
+                                "metric_name": m["metric_name"],
+                                "step": m["step"],
+                                "value": float(m["value"]),
+                                "timestamp": m["timestamp"].isoformat() if m["timestamp"] else None,
+                            }
+                            for i, m in enumerate(metrics_rows)
+                        ]
+
+                        # Build series dict: {metricName: [{step, value, timestamp}, ...]}
+                        for m in metrics_rows:
+                            name = m["metric_name"]
+                            if name not in series:
+                                series[name] = []
+                            series[name].append(
+                                {
+                                    "step": m["step"],
+                                    "value": float(m["value"]),
+                                    "timestamp": m["timestamp"].isoformat() if m["timestamp"] else None,
+                                }
+                            )
+
+        # Serialize runs for sidebar
+        runs_list = []
+        for row in runs_rows:
+            run = serialize_run(row)
+            run["metric_count"] = row["metric_count"] or 0
+            run["max_step"] = row["max_step"] or 0
+            runs_list.append(run)
+
+        # Auto-select first run if none selected.
+        if selected_id is None and runs_list:
+            selected_id = runs_list[0]["id"]
+            with get_db() as conn:
+                with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                    cur.execute("SELECT * FROM runs WHERE id = %s", (selected_id,))
+                    selected_run = cur.fetchone()
+                    if selected_run:
+                        cur.execute(
+                            """
+                            SELECT metric_name, step, value, timestamp
+                            FROM metrics
+                            WHERE run_id = %s
+                            ORDER BY metric_name, step, timestamp
+                            """,
+                            (selected_id,),
+                        )
+                        metrics_rows = cur.fetchall()
+                        metrics = [
+                            {
+                                "id": i,
+                                "run_id": selected_id,
+                                "metric_name": m["metric_name"],
+                                "step": m["step"],
+                                "value": float(m["value"]),
+                                "timestamp": m["timestamp"].isoformat() if m["timestamp"] else None,
+                            }
+                            for i, m in enumerate(metrics_rows)
+                        ]
+                        series = {}
+                        for m in metrics_rows:
+                            name = m["metric_name"]
+                            if name not in series:
+                                series[name] = []
+                            series[name].append(
+                                {
+                                    "step": m["step"],
+                                    "value": float(m["value"]),
+                                    "timestamp": m["timestamp"].isoformat() if m["timestamp"] else None,
+                                }
+                            )
+
+        return jsonify(
+            {
+                "runs": runs_list,
+                "selected_id": selected_id,
+                "selected_run": serialize_run(selected_run) if selected_run else None,
+                "metrics": metrics,
+                "series": series,
+            }
+        )
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
 @app.route("/api/runs")
 def list_runs() -> Response | tuple[Response, int]:
+    """Legacy endpoint: returns just the runs list.
+
+    Returns:
+        List of runs with basic info (id, name, status, start_time, end_time, config, metric_count, max_step).
+    """
     try:
         with get_db() as conn:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -130,65 +276,6 @@ def get_run(run_id: int) -> Response | tuple[Response, int]:
         return jsonify({"error": str(exc)}), 500
 
 
-@app.route("/api/runs/<int:run_id>/stream")
-def stream_run(run_id: int) -> Response:
-    def generate() -> Generator[str, None, None]:
-        last_steps: dict[str, int] = {}
-        conn = psycopg2.connect(**_DB_CONFIG)
-        try:
-            while True:
-                try:
-                    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                        cur.execute("SELECT status FROM runs WHERE id = %s", (run_id,))
-                        run_row = cur.fetchone()
-                        if not run_row:
-                            yield f"data: {json.dumps({'error': 'Not found'})}\n\n"
-                            return
-
-                        status = run_row["status"]
-
-                        min_last = min(last_steps.values()) if last_steps else -1
-                        cur.execute(
-                            """
-                            SELECT metric_name, step, value, timestamp
-                            FROM metrics
-                            WHERE run_id = %s AND step > %s
-                            ORDER BY metric_name, step
-                            """,
-                            (run_id, min_last),
-                        )
-                        rows = cur.fetchall()
-                        new_metrics: dict = {}
-                        for row in rows:
-                            name = row["metric_name"]
-                            if row["step"] > last_steps.get(name, -1):
-                                if name not in new_metrics:
-                                    new_metrics[name] = {"steps": [], "values": [], "timestamps": []}
-                                new_metrics[name]["steps"].append(row["step"])
-                                new_metrics[name]["values"].append(float(row["value"]))
-                                new_metrics[name]["timestamps"].append(
-                                    row["timestamp"].isoformat() if row["timestamp"] else None
-                                )
-                                last_steps[name] = row["step"]
-
-                    yield f"data: {json.dumps({'status': status, 'new_metrics': new_metrics})}\n\n"
-
-                    if status in ("FINISHED", "FAILED"):
-                        return
-                except Exception as exc:
-                    yield f"data: {json.dumps({'error': str(exc)})}\n\n"
-                    return
-                time.sleep(2)
-        finally:
-            conn.close()
-
-    return Response(
-        stream_with_context(generate()),
-        mimetype="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
-
-
 @app.route("/health")
 def health() -> Response | tuple[Response, int]:
     try:
@@ -201,4 +288,5 @@ def health() -> Response | tuple[Response, int]:
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8080, debug=False)
+    # Threaded mode keeps polling endpoints responsive under concurrent dashboard requests.
+    app.run(host="0.0.0.0", port=8080, debug=False, threaded=True)
