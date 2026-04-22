@@ -1,0 +1,107 @@
+"""Dummy experiment used for integration testing.
+
+This script intentionally keeps everything small and fast while exercising:
+1) model construction,
+2) a training loop,
+3) metric/reporting via the ExperimentTracker.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+
+from esp_experiments.tracker.tracker import ExperimentTracker
+
+TRACKER_URL = os.environ.get("TRACKER_URL", "http://localhost:8500")
+
+
+@dataclass
+class DummyConfig:
+    input_dim: int = 8
+    hidden_dim: int = 16
+    output_dim: int = 1
+    batch_size: int = 4
+    steps: int = 10
+    lr: float = 1e-2
+    seed: int = 7
+
+
+class DummyModel(nn.Module):
+    def __init__(self, input_dim: int, hidden_dim: int, output_dim: int) -> None:
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, output_dim),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.net(x)
+
+
+def make_batch(cfg: DummyConfig) -> tuple[torch.Tensor, torch.Tensor]:
+    x = torch.randn(cfg.batch_size, cfg.input_dim)
+    y = x.sum(dim=-1, keepdim=True) * 0.1
+    return x, y
+
+
+def run_dummy_experiment(cfg: DummyConfig) -> float:
+    torch.manual_seed(cfg.seed)
+
+    model = DummyModel(cfg.input_dim, cfg.hidden_dim, cfg.output_dim)
+    optimizer = torch.optim.SGD(model.parameters(), lr=cfg.lr)
+    loss_fn = nn.MSELoss()
+
+    tracker = ExperimentTracker(TRACKER_URL)
+    run_id = None
+
+    if tracker is not None:
+        try:
+            run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment")
+            run_id = run.get("id")
+        except Exception:
+            tracker = None
+
+    last_loss = 0.0
+    model.train()
+    status = "FAILED"
+    try:
+        for step in range(1, cfg.steps + 1):
+            x, y = make_batch(cfg)
+
+            optimizer.zero_grad(set_to_none=True)
+            pred = model(x)
+            loss = loss_fn(pred, y)
+            loss.backward()
+            optimizer.step()
+
+            last_loss = float(loss.detach().cpu().item())
+
+            if tracker is not None and run_id is not None:
+                try:
+                    tracker.log_metrics(
+                        run_id=run_id,
+                        metric_name="train/loss",
+                        metric_value=last_loss,
+                        step=step,
+                    )
+                except Exception:
+                    pass
+        status = "FINISHED"
+    finally:
+        if tracker is not None and run_id is not None:
+            try:
+                tracker.finish_run(run_id=run_id, status=status)
+            except Exception:
+                pass
+
+    return last_loss
+
+
+if __name__ == "__main__":
+    final_loss = run_dummy_experiment(DummyConfig())
+    print(f"dummy_experiment_complete final_loss={final_loss:.6f}")

@@ -29,6 +29,17 @@ services:
     networks:
       - esp-experiments-network
 
+  esp-experiments-dashboard:
+    build: ./dashboard
+    container_name: esp-experiments-dashboard
+    depends_on:
+      esp-experiments-db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    networks:
+      - esp-experiments-network
+
 networks:
   esp-experiments-network:
     driver: bridge
