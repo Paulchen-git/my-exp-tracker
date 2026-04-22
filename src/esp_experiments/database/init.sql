@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS RUNS (
     id SERIAL PRIMARY KEY,
-    status TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED')),
     start_time TIMESTAMPTZ NOT NULL,
     end_time TIMESTAMPTZ,
     config JSONB,
@@ -25,3 +25,4 @@ CREATE TABLE IF NOT EXISTS MODELS (
 );
 
 CREATE INDEX IF NOT EXISTS idx_metrics_run_id ON METRICS(run_id);
+CREATE INDEX IF NOT EXISTS idx_metrics_run_id_name_step ON METRICS(run_id, metric_name, step);

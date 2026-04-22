@@ -1,17 +1,20 @@
 """ExperimentTracker: logs run configs, metrics, and status to the tracking server.
 
 Usage:
-    from tracker import ExperimentTracker
-    tracker = ExperimentTracker(tracker_url="http://localhost:8000")
+    from esp_experiments import ExperimentTracker
+    tracker = ExperimentTracker(tracker_url="http://localhost:8500")
 
-    # Some training code here...
-
-    tracker.log_config(config)
-    tracker.log_metrics(metrics)
-    tracker.log_model(model)
+    run = tracker.log_run(config={"lr": 1e-3}, name="my_run")
+    run_id = run["id"]
+    tracker.log_metrics(run_id=run_id, metric_name="train/loss", metric_value=0.5, step=1)
+    tracker.log_model(model, run_id=run_id, model_type="pytorch")
+    tracker.finish_run(run_id=run_id)
 """
 
+import base64
 import json
+import logging
+import pickle
 import queue
 import threading
 from typing import Any
@@ -30,8 +33,8 @@ class ExperimentTracker:
             method, endpoint, payload = self._queue.get()
             try:
                 self._send_json(method, endpoint, payload)
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.warning("tracker write failed (%s %s): %s", method, endpoint, exc)
             finally:
                 self._queue.task_done()
 
@@ -56,8 +59,9 @@ class ExperimentTracker:
             payload["step"] = step
         self._queue.put(("POST", "metrics", payload))
 
-    def log_model(self, model: object, run_id: str, artifact: str) -> None:
-        self._queue.put(("POST", "models", {"model": model, "run_id": run_id, "artifact": artifact}))
+    def log_model(self, model: object, run_id: str, model_type: str = "unknown") -> None:
+        artifact_b64 = base64.b64encode(pickle.dumps(model)).decode("utf-8")
+        self._queue.put(("POST", "models", {"model_type": model_type, "run_id": run_id, "artifact": artifact_b64}))
 
     def finish_run(self, run_id: str, status: str = "FINISHED") -> dict[str, Any]:
         # Flush all queued metrics before marking the run finished.

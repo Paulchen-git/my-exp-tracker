@@ -5,6 +5,7 @@
 const state = {
   runs: [],
   activeRunId: null,
+  activeRunStatus: null,
   metrics: {},   // { metricName: { steps: [], values: [] } }
   eventSource: null,
 };
@@ -93,7 +94,8 @@ function fmtDur(start, end) {
 }
 
 function badge(status) {
-  return `<span class="badge badge-${esc(status)}">${esc(status)}</span>`;
+  const lower = status.toLowerCase();
+  return `<span class="badge badge-${esc(lower)}">${esc(lower)}</span>`;
 }
 
 // group metric names by base label (after last /)
@@ -169,7 +171,7 @@ function renderNoMetrics(status) {
     <div class="section">
       <div class="section-title">Metrics</div>
       <div class="no-items" id="no-metrics-ph">
-        ${status === 'running' ? '⌛ Waiting for first metrics…' : 'No metrics logged for this run.'}
+        ${status === 'RUNNING' ? '⌛ Waiting for first metrics…' : 'No metrics logged for this run.'}
       </div>
     </div>`;
 }
@@ -187,7 +189,7 @@ function renderDetail(run) {
         <div class="run-title-row">
           <h1 class="run-name">${esc(run.name)}</h1>
           <span id="run-badge">${badge(run.status)}</span>
-          ${run.status === 'running'
+          ${run.status === 'RUNNING'
             ? '<span class="live-badge" id="live-badge"><span class="live-dot"></span>Live</span>'
             : ''}
         </div>
@@ -297,9 +299,10 @@ function startStream(runId) {
       }
     }
 
-    if (data.status !== 'running') {
+    if (data.status !== 'RUNNING') {
       es.close();
       state.eventSource = null;
+      state.activeRunStatus = data.status;
       document.getElementById('live-badge')?.remove();
       const b = document.getElementById('run-badge');
       if (b) b.innerHTML = badge(data.status);
@@ -307,15 +310,22 @@ function startStream(runId) {
     }
   };
 
-  es.onerror = () => { es.close(); state.eventSource = null; };
+  es.onerror = () => {
+    es.close();
+    state.eventSource = null;
+    document.getElementById('live-badge')?.remove();
+    const b = document.getElementById('run-badge');
+    if (b) b.insertAdjacentHTML('afterend', '<span class="stream-error" style="color:#f87171;font-size:0.8em;margin-left:6px">⚠ stream disconnected</span>');
+  };
 }
 
 // ─── Select a run ────────────────────────────────
 
 async function selectRun(runId) {
   if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
-  state.activeRunId = runId;
-  state.metrics     = {};
+  state.activeRunId     = runId;
+  state.activeRunStatus = null;
+  state.metrics         = {};
 
   document.querySelectorAll('.run-card').forEach(el =>
     el.classList.toggle('active', parseInt(el.dataset.id) === runId));
@@ -333,8 +343,9 @@ async function selectRun(runId) {
       state.metrics[name] = { steps: [...d.steps], values: [...d.values] };
     }
 
+    state.activeRunStatus = run.status;
     renderDetail(run);
-    if (run.status === 'running') startStream(runId);
+    if (run.status === 'RUNNING') startStream(runId);
   } catch (e) {
     if (state.activeRunId !== runId) return;
     document.getElementById('main').innerHTML = `<div class="error-msg">Failed to load run: ${esc(e.message)}</div>`;
@@ -345,6 +356,7 @@ async function selectRun(runId) {
 
 async function refreshActiveRun() {
   if (!state.activeRunId || state.eventSource) return;
+  if (state.activeRunStatus === 'FINISHED' || state.activeRunStatus === 'FAILED') return;
   const runId = state.activeRunId;
   try {
     const res = await fetch(`/api/runs/${runId}`);
@@ -377,8 +389,15 @@ async function refreshActiveRun() {
     const durEl = document.getElementById('dur-val');
     if (durEl) durEl.textContent = fmtDur(run.start_time, run.end_time);
 
-    if (run.status === 'running') startStream(run.id);
+    state.activeRunStatus = run.status;
+    if (run.status === 'RUNNING') startStream(run.id);
   } catch { /* ignore */ }
+}
+
+function _runsChanged(next) {
+  if (next.length !== state.runs.length) return true;
+  const cur = new Map(state.runs.map(r => [r.id, r.status + r.max_step]));
+  return next.some(r => cur.get(r.id) !== r.status + r.max_step);
 }
 
 // ─── Load run list ───────────────────────────────
@@ -387,7 +406,7 @@ async function loadRuns() {
   try {
     const res  = await fetch('/api/runs');
     const runs = await res.json();
-    if (JSON.stringify(runs) !== JSON.stringify(state.runs)) {
+    if (_runsChanged(runs)) {
       state.runs = runs;
       renderSidebar(runs);
     }
@@ -414,8 +433,6 @@ document.addEventListener('DOMContentLoaded', () => {
     loadRuns();
     if (state.activeRunId) selectRun(state.activeRunId);
   });
-  setInterval(() => {
-    loadRuns();
-    refreshActiveRun();
-  }, 1000);
+  setInterval(loadRuns, 5000);
+  setInterval(refreshActiveRun, 2000);
 });

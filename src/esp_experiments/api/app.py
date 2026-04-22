@@ -5,44 +5,59 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime
 
 import psycopg2  # type: ignore[import-not-found]
+import psycopg2.pool  # type: ignore[import-not-found]
 from flask import Flask, jsonify, request
 from flask.typing import ResponseReturnValue
-from psycopg2.extensions import connection as PgConnection  # type: ignore[import-not-found]
 from psycopg2.extras import Json  # type: ignore[import-not-found]
 
 app = Flask(__name__)
 
+_pool: psycopg2.pool.ThreadedConnectionPool | None = None
+_pool_lock = threading.Lock()
+
+
+def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = psycopg2.pool.ThreadedConnectionPool(
+                    1,
+                    10,
+                    host=os.getenv("POSTGRES_HOST", "esp-experiments-db"),
+                    port=int(os.getenv("POSTGRES_PORT", "5432")),
+                    dbname=os.getenv("POSTGRES_DB", "esp_experiments_db"),
+                    user=os.getenv("POSTGRES_USER", "postgres"),
+                    # dev-only default; set POSTGRES_PASSWORD in production
+                    password=os.getenv("POSTGRES_PASSWORD", "password"),
+                )
+    return _pool
+
+
+@contextmanager
+def get_connection() -> Generator:
+    pool = _get_pool()
+    conn = pool.getconn()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        pool.putconn(conn)
+
 
 def _format_ts(value: datetime | object) -> str | object:
-    """Format timestamps with second-level precision for API responses.
-
-    Returns:
-        Timestamp string for datetime values, otherwise the original value.
-    """
     if isinstance(value, datetime):
         return value.isoformat(sep=" ", timespec="seconds")
     return value
-
-
-def get_connection() -> PgConnection:
-    """Create a Postgres connection for services on the Docker network.
-
-    This uses the database service name as host and Postgres internal port.
-    No host port publishing is required for container-to-container access.
-
-    Returns:
-        An open PostgreSQL connection.
-    """
-    return psycopg2.connect(
-        host=os.getenv("POSTGRES_HOST", "esp-experiments-db"),
-        port=int(os.getenv("POSTGRES_PORT", "5432")),
-        dbname=os.getenv("POSTGRES_DB", "esp_experiments_db"),
-        user=os.getenv("POSTGRES_USER", "postgres"),
-        password=os.getenv("POSTGRES_PASSWORD", "password"),
-    )
 
 
 @app.get("/health")
@@ -75,17 +90,20 @@ def create_run() -> ResponseReturnValue:
     status = payload.get("status", "RUNNING")
     config = payload.get("config", {})
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO RUNS(status, start_time, end_time, config, name)
-                VALUES (%s, NOW(), NULL, %s, %s)
-                RETURNING id, status, start_time, end_time, config, name
-                """,
-                (status, Json(config), name),
-            )
-            row = cur.fetchone()
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO RUNS(status, start_time, end_time, config, name)
+                    VALUES (%s, NOW(), NULL, %s, %s)
+                    RETURNING id, status, start_time, end_time, config, name
+                    """,
+                    (status, Json(config), name),
+                )
+                row = cur.fetchone()
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
     return jsonify(
         {
@@ -109,18 +127,21 @@ def finish_run(run_id: int) -> ResponseReturnValue:
     payload = request.get_json(silent=True) or {}
     status = payload.get("status", "FINISHED")
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE RUNS
-                SET status = %s, end_time = NOW()
-                WHERE id = %s
-                RETURNING id, status, start_time, end_time, config, name
-                """,
-                (status, run_id),
-            )
-            row = cur.fetchone()
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE RUNS
+                    SET status = %s, end_time = NOW()
+                    WHERE id = %s
+                    RETURNING id, status, start_time, end_time, config, name
+                    """,
+                    (status, run_id),
+                )
+                row = cur.fetchone()
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
     if row is None:
         return jsonify({"error": "run not found"}), 404
