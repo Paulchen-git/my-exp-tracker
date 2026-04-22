@@ -327,6 +327,8 @@ async function selectRun(runId) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const run = await res.json();
 
+    if (state.activeRunId !== runId) return;  // user switched while fetching
+
     for (const [name, d] of Object.entries(run.metrics || {})) {
       state.metrics[name] = { steps: [...d.steps], values: [...d.values] };
     }
@@ -334,6 +336,7 @@ async function selectRun(runId) {
     renderDetail(run);
     if (run.status === 'running') startStream(runId);
   } catch (e) {
+    if (state.activeRunId !== runId) return;
     document.getElementById('main').innerHTML = `<div class="error-msg">Failed to load run: ${esc(e.message)}</div>`;
   }
 }
@@ -342,10 +345,12 @@ async function selectRun(runId) {
 
 async function refreshActiveRun() {
   if (!state.activeRunId || state.eventSource) return;
+  const runId = state.activeRunId;
   try {
-    const res = await fetch(`/api/runs/${state.activeRunId}`);
+    const res = await fetch(`/api/runs/${runId}`);
     if (!res.ok) return;
     const run = await res.json();
+    if (state.activeRunId !== runId) return;  // user switched while fetching
 
     for (const [name, d] of Object.entries(run.metrics || {})) {
       state.metrics[name] = { steps: [...d.steps], values: [...d.values] };
@@ -382,8 +387,10 @@ async function loadRuns() {
   try {
     const res  = await fetch('/api/runs');
     const runs = await res.json();
-    state.runs = runs;
-    renderSidebar(runs);
+    if (JSON.stringify(runs) !== JSON.stringify(state.runs)) {
+      state.runs = runs;
+      renderSidebar(runs);
+    }
     setConnState(true);
   } catch {
     document.getElementById('run-list').innerHTML = '<div class="placeholder-msg">Connection error</div>';
