@@ -431,7 +431,7 @@ async function refreshActiveRun() {
 
     const maxStep = maxStepFromSeries(state.series);
     const stepEl = document.querySelector(`.run-card[data-id="${run.id}"] .run-card-steps`);
-    if (stepEl && maxStep > 0) stepEl.textContent = `step ${maxStep}`;
+    if (stepEl && maxStep >= 0) stepEl.textContent = `step ${maxStep}`;
 
     if (run.status === 'RUNNING') {
       _startDurTicker(state.activeRunStartTime);
