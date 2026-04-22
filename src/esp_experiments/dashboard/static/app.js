@@ -9,10 +9,12 @@ const state = {
   activeRunStartTime: null,
   series: {},       // { metricName: [{step, value, timestamp}, ...] }
   _durTicker: null,
-  _stateFetchInFlight: false,
+  _activeFetchInFlight: false,
+  _selectFetchInFlight: false,
 };
 
-const STATE_POLL_MS = 100;  // Fast polling like MLHeart
+const RUNS_POLL_MS = 1500;
+const ACTIVE_RUN_POLL_MS = 100;
 const THEME_STORAGE_KEY = 'esp.dashboard.theme';
 
 function cssVar(name, fallback) {
@@ -159,6 +161,37 @@ function fmtDur(start, end) {
 function badge(status) {
   const lower = status.toLowerCase();
   return `<span class="badge badge-${esc(lower)}">${esc(lower)}</span>`;
+}
+
+function normalizeSeriesFromRunMetrics(metricsByName = {}) {
+  const series = {};
+  for (const [name, metricData] of Object.entries(metricsByName)) {
+    const steps = metricData.steps || [];
+    const values = metricData.values || [];
+    const timestamps = metricData.timestamps || [];
+    const points = [];
+
+    for (let i = 0; i < steps.length; i += 1) {
+      points.push({
+        step: steps[i],
+        value: values[i],
+        timestamp: timestamps[i] ?? null,
+      });
+    }
+
+    series[name] = points;
+  }
+  return series;
+}
+
+function maxStepFromSeries(series) {
+  let max = 0;
+  for (const data of Object.values(series)) {
+    if (!data.length) continue;
+    const lastStep = data[data.length - 1].step || 0;
+    if (lastStep > max) max = lastStep;
+  }
+  return max;
 }
 
 // group metric names by base label (after last /)
@@ -338,99 +371,86 @@ function renderSidebar(runs) {
   el.scrollTop = prevScroll;
 }
 
-// ─── Poll and refresh state ──────────────────────
+// ─── Poll active run ──────────────────────────────
 
-async function refreshState() {
-  if (state._stateFetchInFlight) return;
+async function refreshActiveRun() {
+  if (state._activeFetchInFlight || state._selectFetchInFlight) return;
   if (!state.activeRunId) return;
+  if (state.activeRunStatus && state.activeRunStatus !== 'RUNNING') return;
 
-  state._stateFetchInFlight = true;
+  state._activeFetchInFlight = true;
   try {
-    const params = new URLSearchParams();
-    params.set('run_id', state.activeRunId);
-    const res = await fetch(`/api/state?${params.toString()}`, { cache: 'no-store' });
+    const runId = state.activeRunId;
+    const res = await fetch(`/api/runs/${runId}`, { cache: 'no-store' });
     if (!res.ok) {
       setConnState(false);
       return;
     }
     setConnState(true);
 
-    const data = await res.json();
-    if (state.activeRunId !== parseInt(data.selected_id || 0)) return;  // user switched
+    const run = await res.json();
+    if (state.activeRunId !== runId) return;
 
-    // Update sidebar runs
-    const runsChanged = _runsChanged(data.runs || []);
-    if (runsChanged) {
-      state.runs = data.runs || [];
-      renderSidebar(state.runs);
-    }
+    state.activeRunStatus = run.status;
+    state.activeRunStartTime = run.start_time;
+    const oldMetricCount = Object.keys(state.series).length;
+    state.series = normalizeSeriesFromRunMetrics(run.metrics || {});
+    const newMetricCount = Object.keys(state.series).length;
 
-    // Update selected run detail
-    if (data.selected_run) {
-      state.activeRunStatus = data.selected_run.status;
-      state.activeRunStartTime = data.selected_run.start_time;
-      const oldMetricCount = Object.keys(state.series).length;
-      const newMetricCount = Object.keys(data.series || {}).length;
-
-      // Merge new series data
-      state.series = data.series || {};
-
-      // First metrics arriving?
-      const placeholder = document.getElementById('no-metrics-ph');
-      if (oldMetricCount === 0 && newMetricCount > 0) {
-        const section = document.getElementById('metrics-section');
-        const groups  = groupByBase(state.series);
-        section.innerHTML = renderChartsSection(groups);
-        for (const [g, names] of Object.entries(groups)) mountChart(g, names);
-      } else if (newMetricCount > 0 && !placeholder) {
-        // Update existing charts
-        const groups = groupByBase(state.series);
-        const grid   = document.getElementById('charts-grid');
-        if (grid) {
-          // Ensure chart cards exist for all metric groups
-          for (const [g, names] of Object.entries(groups)) {
-            if (!document.getElementById(`chart-${g}`)) {
-              const card = document.createElement('div');
-              card.className = 'chart-card entered';
-              card.innerHTML = `<div class="chart-title">${esc(g)}</div><div class="chart-wrap" id="chart-${esc(g)}"></div>`;
-              grid.appendChild(card);
-              mountChart(g, names);
-            } else {
-              // Update existing chart
-              updateChart(g, names);
-            }
+    const placeholder = document.getElementById('no-metrics-ph');
+    if (oldMetricCount === 0 && newMetricCount > 0) {
+      const section = document.getElementById('metrics-section');
+      const groups  = groupByBase(state.series);
+      section.innerHTML = renderChartsSection(groups);
+      for (const [g, names] of Object.entries(groups)) mountChart(g, names);
+    } else if (newMetricCount > 0 && !placeholder) {
+      const groups = groupByBase(state.series);
+      const grid   = document.getElementById('charts-grid');
+      if (grid) {
+        for (const [g, names] of Object.entries(groups)) {
+          if (!document.getElementById(`chart-${g}`)) {
+            const card = document.createElement('div');
+            card.className = 'chart-card entered';
+            card.innerHTML = `<div class="chart-title">${esc(g)}</div><div class="chart-wrap" id="chart-${esc(g)}"></div>`;
+            grid.appendChild(card);
+            mountChart(g, names);
+          } else {
+            updateChart(g, names);
           }
         }
-        const statsEl = document.getElementById('metric-stats');
-        if (statsEl) statsEl.innerHTML = renderStatCards();
       }
+      const statsEl = document.getElementById('metric-stats');
+      if (statsEl) statsEl.innerHTML = renderStatCards();
+    }
 
-      // Update duration
-      const durEl = document.getElementById('dur-val');
-      if (durEl) durEl.textContent = fmtDur(state.activeRunStartTime, data.selected_run.end_time);
+    const durEl = document.getElementById('dur-val');
+    if (durEl) durEl.textContent = fmtDur(state.activeRunStartTime, run.end_time);
 
-      // Update status badge
-      const b = document.getElementById('run-badge');
-      if (b) b.innerHTML = badge(data.selected_run.status);
+    const b = document.getElementById('run-badge');
+    if (b) b.innerHTML = badge(run.status);
 
-      // Update live badge
-      if (data.selected_run.status === 'RUNNING') {
-        _startDurTicker(state.activeRunStartTime);
-      } else {
-        _stopDurTicker();
-      }
+    const maxStep = maxStepFromSeries(state.series);
+    const stepEl = document.querySelector(`.run-card[data-id="${run.id}"] .run-card-steps`);
+    if (stepEl && maxStep > 0) stepEl.textContent = `step ${maxStep}`;
+
+    if (run.status === 'RUNNING') {
+      _startDurTicker(state.activeRunStartTime);
+    } else {
+      _stopDurTicker();
     }
   } catch (e) {
     console.error('State fetch failed:', e);
     setConnState(false);
   } finally {
-    state._stateFetchInFlight = false;
+    state._activeFetchInFlight = false;
   }
 }
 
 // ─── Select a run ────────────────────────────────
 
 async function selectRun(runId) {
+  if (state._selectFetchInFlight) return;
+  state._selectFetchInFlight = true;
   _stopDurTicker();
   state.activeRunId       = runId;
   state.activeRunStatus   = null;
@@ -443,27 +463,22 @@ async function selectRun(runId) {
   document.getElementById('main').innerHTML = '<div class="loading">Loading…</div>';
 
   try {
-    // Fetch full state for this run
-    const params = new URLSearchParams();
-    params.set('run_id', runId);
-    const res = await fetch(`/api/state?${params.toString()}`, { cache: 'no-store' });
+    const res = await fetch(`/api/runs/${runId}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const run = await res.json();
 
     if (state.activeRunId !== runId) return;  // user switched while fetching
 
-    state.series = data.series || {};
-    state.activeRunStatus = data.selected_run?.status;
-    state.activeRunStartTime = data.selected_run?.start_time;
+    state.series = normalizeSeriesFromRunMetrics(run.metrics || {});
+    state.activeRunStatus = run.status;
+    state.activeRunStartTime = run.start_time;
 
-    if (data.selected_run) {
-      renderDetail(data.selected_run);
-    } else {
-      document.getElementById('main').innerHTML = '<div class="error-msg">Run not found</div>';
-    }
+    renderDetail(run);
   } catch (e) {
     if (state.activeRunId !== runId) return;
     document.getElementById('main').innerHTML = `<div class="error-msg">Failed to load run: ${esc(e.message)}</div>`;
+  } finally {
+    state._selectFetchInFlight = false;
   }
 }
 
@@ -517,7 +532,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-refresh').addEventListener('click', () => {
     loadRuns();
-    refreshState();
+    refreshActiveRun();
   });
-  setInterval(refreshState, STATE_POLL_MS);
+  setInterval(loadRuns, RUNS_POLL_MS);
+  setInterval(refreshActiveRun, ACTIVE_RUN_POLL_MS);
 });
