@@ -194,6 +194,10 @@ function maxStepFromSeries(series) {
   return max;
 }
 
+function shouldShowCharts(series) {
+  return maxStepFromSeries(series) > 0;
+}
+
 // group metric names by base label (after last /)
 function groupByBase(series) {
   const g = {};
@@ -263,12 +267,8 @@ function renderStatCards() {
   }).join('');
 }
 
-function renderChartsSection(groups) {
-  return `
-    <div class="section">
-      <div class="section-title">Latest Values</div>
-      <div class="metric-stats" id="metric-stats">${renderStatCards()}</div>
-    </div>
+function renderChartsSection(groups, series) {
+  const chartsSection = shouldShowCharts(series) ? `
     <div class="section">
       <div class="section-title">Charts</div>
       <div class="charts-grid" id="charts-grid">
@@ -278,7 +278,14 @@ function renderChartsSection(groups) {
             <div class="chart-wrap" id="chart-${esc(g)}"></div>
           </div>`).join('')}
       </div>
-    </div>`;
+    </div>` : '';
+
+  return `
+    <div class="section">
+      <div class="section-title">Latest Values</div>
+      <div class="metric-stats" id="metric-stats">${renderStatCards()}</div>
+    </div>
+    ${chartsSection}`;
 }
 
 function renderNoMetrics(status) {
@@ -319,11 +326,11 @@ function renderDetail(run) {
       ${renderConfigSection(run.config)}
 
       <div id="metrics-section">
-        ${hasMetrics ? renderChartsSection(groups) : renderNoMetrics(run.status)}
+        ${hasMetrics ? renderChartsSection(groups, state.series) : renderNoMetrics(run.status)}
       </div>
     </div>`;
 
-  if (hasMetrics) {
+  if (hasMetrics && shouldShowCharts(state.series)) {
     for (const [g, names] of Object.entries(groups)) mountChart(g, names);
   }
 
@@ -334,19 +341,52 @@ function renderDetail(run) {
   }
 }
 
+function highlightJson(obj) {
+  const json = JSON.stringify(obj, null, 2);
+  return json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g, m => {
+      if (/^"/.test(m)) return /:$/.test(m) ? `<span class="jk">${m}</span>` : `<span class="js">${m}</span>`;
+      if (/true|false/.test(m)) return `<span class="jb">${m}</span>`;
+      if (/null/.test(m)) return `<span class="jn">${m}</span>`;
+      return `<span class="ji">${m}</span>`;
+    });
+}
+
 function renderConfigSection(config) {
   if (!config || !Object.keys(config).length) return '';
+  const runId = state.activeRunId;
   return `
     <div class="section">
-      <div class="section-title">Configuration</div>
-      <div class="config-grid">
-        ${Object.entries(config).map(([k, v]) => `
-          <div class="config-item">
-            <div class="config-key">${esc(String(k))}</div>
-            <div class="config-val">${esc(String(v))}</div>
-          </div>`).join('')}
+      <div class="section-title">Configuration
+        <button class="copy-btn" onclick="copyConfig(${runId})" title="Copy JSON">Copy</button>
       </div>
+      <pre class="config-json">${highlightJson(config)}</pre>
     </div>`;
+}
+
+function copyConfig(runId) {
+  const run = state.runs.find(r => r.id === runId);
+  if (!run?.config) return;
+  const text = JSON.stringify(run.config, null, 2);
+  const done = () => {
+    const btn = document.querySelector('.copy-btn');
+    if (btn) { btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = 'Copy'; }, 1500); }
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => _fallbackCopy(text, done));
+  } else {
+    _fallbackCopy(text, done);
+  }
+}
+
+function _fallbackCopy(text, cb) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+  document.body.appendChild(ta);
+  ta.focus(); ta.select();
+  try { document.execCommand('copy'); cb?.(); } catch {}
+  document.body.removeChild(ta);
 }
 
 // ─── Sidebar render ──────────────────────────────
@@ -401,12 +441,22 @@ async function refreshActiveRun() {
     if (oldMetricCount === 0 && newMetricCount > 0) {
       const section = document.getElementById('metrics-section');
       const groups  = groupByBase(state.series);
-      section.innerHTML = renderChartsSection(groups);
-      for (const [g, names] of Object.entries(groups)) mountChart(g, names);
+      section.innerHTML = renderChartsSection(groups, state.series);
+      if (shouldShowCharts(state.series)) {
+        for (const [g, names] of Object.entries(groups)) mountChart(g, names);
+      }
     } else if (newMetricCount > 0 && !placeholder) {
       const groups = groupByBase(state.series);
       const grid   = document.getElementById('charts-grid');
-      if (grid) {
+      const shouldShowChartsNow = shouldShowCharts(state.series);
+
+      if (!grid && shouldShowChartsNow) {
+        // Charts didn't exist before but should exist now (e.g., went from 1 step to multiple steps)
+        const section = document.getElementById('metrics-section');
+        section.innerHTML = renderChartsSection(groups, state.series);
+        for (const [g, names] of Object.entries(groups)) mountChart(g, names);
+      } else if (grid && shouldShowChartsNow) {
+        // Charts exist and should continue to exist
         for (const [g, names] of Object.entries(groups)) {
           if (!document.getElementById(`chart-${g}`)) {
             const card = document.createElement('div');
@@ -419,6 +469,7 @@ async function refreshActiveRun() {
           }
         }
       }
+
       const statsEl = document.getElementById('metric-stats');
       if (statsEl) statsEl.innerHTML = renderStatCards();
     }
