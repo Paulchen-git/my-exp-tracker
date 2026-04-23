@@ -323,11 +323,11 @@ function renderDetail(run) {
         </div>
       </div>
 
-      ${renderConfigSection(run.config)}
-
       <div id="metrics-section">
         ${hasMetrics ? renderChartsSection(groups, state.series) : renderNoMetrics(run.status)}
       </div>
+
+      ${renderConfigSection(run.config)}
     </div>`;
 
   if (hasMetrics && shouldShowCharts(state.series)) {
