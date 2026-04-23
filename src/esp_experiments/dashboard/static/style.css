@@ -283,6 +283,23 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   text-transform: uppercase; letter-spacing: .1em;
   color: var(--tx-mid);
   margin-bottom: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.section-title:hover {
+  color: var(--tx);
+}
+.collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  transition: transform 0.2s ease;
+  font-size: 8px;
+  line-height: 1;
+}
+.collapse-btn.collapsed {
+  transform: rotate(-90deg);
 }
 /* gradient rule instead of solid line */
 .section-title::after {

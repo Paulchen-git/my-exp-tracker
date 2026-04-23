@@ -11,6 +11,7 @@ const state = {
   _durTicker: null,
   _activeFetchInFlight: false,
   _selectFetchInFlight: false,
+  collapsedSections: new Set(['config']), // track which sections are collapsed
 };
 
 const RUNS_POLL_MS = 1500;
@@ -253,6 +254,26 @@ function updateChart(group, names) {
   if (el) Plotly.react(el, traces(names), buildLayout(), PCONFIG);
 }
 
+// ─── Collapse/Expand helpers ──────────────────────
+
+function toggleSection(sectionId) {
+  if (state.collapsedSections.has(sectionId)) {
+    state.collapsedSections.delete(sectionId);
+  } else {
+    state.collapsedSections.add(sectionId);
+  }
+
+  const section = document.querySelector(`[data-section="${sectionId}"]`);
+  if (section) {
+    const content = section.querySelector('.section-content');
+    const btn = section.querySelector('.collapse-btn');
+    const isCollapsed = state.collapsedSections.has(sectionId);
+
+    if (content) content.style.display = isCollapsed ? 'none' : '';
+    if (btn) btn.classList.toggle('collapsed', isCollapsed);
+  }
+}
+
 // ─── Render helpers ─────────────────────────────
 
 function renderStatCards() {
@@ -269,21 +290,31 @@ function renderStatCards() {
 
 function renderChartsSection(groups, series) {
   const chartsSection = shouldShowCharts(series) ? `
-    <div class="section">
-      <div class="section-title">Charts</div>
-      <div class="charts-grid" id="charts-grid">
-        ${Object.keys(groups).map(g => `
-          <div class="chart-card">
-            <div class="chart-title">${esc(g)}</div>
-            <div class="chart-wrap" id="chart-${esc(g)}"></div>
-          </div>`).join('')}
+    <div class="section" data-section="charts">
+      <div class="section-title" onclick="toggleSection('charts')">
+        <span class="collapse-btn" aria-label="Toggle charts">▼</span>
+        Charts
+      </div>
+      <div class="section-content" ${state.collapsedSections.has('charts') ? 'style="display:none"' : ''}>
+        <div class="charts-grid" id="charts-grid">
+          ${Object.keys(groups).map(g => `
+            <div class="chart-card">
+              <div class="chart-title">${esc(g)}</div>
+              <div class="chart-wrap" id="chart-${esc(g)}"></div>
+            </div>`).join('')}
+        </div>
       </div>
     </div>` : '';
 
   return `
-    <div class="section">
-      <div class="section-title">Latest Values</div>
-      <div class="metric-stats" id="metric-stats">${renderStatCards()}</div>
+    <div class="section" data-section="latest-values">
+      <div class="section-title" onclick="toggleSection('latest-values')">
+        <span class="collapse-btn" aria-label="Toggle latest values">▼</span>
+        Latest Values
+      </div>
+      <div class="section-content" ${state.collapsedSections.has('latest-values') ? 'style="display:none"' : ''}>
+        <div class="metric-stats" id="metric-stats">${renderStatCards()}</div>
+      </div>
     </div>
     ${chartsSection}`;
 }
@@ -356,11 +387,15 @@ function renderConfigSection(config) {
   if (!config || !Object.keys(config).length) return '';
   const runId = state.activeRunId;
   return `
-    <div class="section">
-      <div class="section-title">Configuration
-        <button class="copy-btn" onclick="copyConfig(${runId})" title="Copy JSON">Copy</button>
+    <div class="section" data-section="config">
+      <div class="section-title" onclick="toggleSection('config')">
+        <span class="collapse-btn" aria-label="Toggle configuration">▼</span>
+        Configuration
+        <button class="copy-btn" onclick="copyConfig(${runId}); event.stopPropagation();" title="Copy JSON">Copy</button>
       </div>
-      <pre class="config-json">${highlightJson(config)}</pre>
+      <div class="section-content" ${state.collapsedSections.has('config') ? 'style="display:none"' : ''}>
+        <pre class="config-json">${highlightJson(config)}</pre>
+      </div>
     </div>`;
 }
 
