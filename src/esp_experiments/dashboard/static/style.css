@@ -139,6 +139,48 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   padding: 14px 14px 12px;
   border-bottom: 1px solid var(--border);
 }
+.sidebar-head-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.sidebar-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sidebar-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+.sidebar-context-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tx);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sidebar-context-back {
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--tx-mid);
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+  font-size: 11px;
+}
+.sidebar-context-back:hover {
+  color: var(--tx);
+  border-color: var(--tx-mid);
+}
 .sidebar-label { font-size: 11px; font-weight: 600; color: var(--tx-mid); text-transform: uppercase; letter-spacing: .1em; }
 
 .icon-btn {
@@ -189,6 +231,36 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
   transition: color .35s ease;
 }
 .run-card-time  { font-size: 11px; color: var(--tx-dim); margin-top: 4px; }
+
+.project-card {
+  padding: 11px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  border: 1px solid transparent;
+  margin-bottom: 3px;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.project-card:hover {
+  background: var(--card-hi);
+  border-color: var(--border-soft);
+  transform: translateY(-1px);
+}
+.project-card-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tx);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+.project-card-meta {
+  font-size: 11px;
+  color: var(--tx-dim);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 
 /* ─── Badges ─── */
 .badge {

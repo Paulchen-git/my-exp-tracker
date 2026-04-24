@@ -4,7 +4,7 @@ Usage:
     from esp_experiments import ExperimentTracker
     tracker = ExperimentTracker(tracker_url="http://localhost:8500")
 
-    run = tracker.log_run(config={"lr": 1e-3}, name="my_run")
+    run = tracker.log_run(config={"lr": 1e-3}, name="my_run", project_name="default")
     run_id = run["id"]
     tracker.log_metrics(run_id=run_id, metric_name="train/loss", metric_value=0.5, step=1)
     tracker.log_model(model, run_id=run_id, model_type="pytorch")
@@ -18,7 +18,7 @@ import pickle
 import queue
 import threading
 from typing import Any
-from urllib import request
+from urllib import error, request
 
 
 class ExperimentTracker:
@@ -49,13 +49,38 @@ class ExperimentTracker:
         with request.urlopen(req) as response:
             return json.loads(response.read().decode("utf-8"))
 
+    def _get_json(self, endpoint: str) -> object:
+        req = request.Request(f"{self.tracker_url}/{endpoint}", method="GET")
+        with request.urlopen(req) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def _resolve_project_id(self, project_name: str) -> int:
+        projects = self._get_json("projects")
+        for project in projects:
+            if project.get("name") == project_name:
+                return int(project["id"])
+
+        try:
+            created = self._send_json("POST", "projects", {"name": project_name, "description": ""})
+            return int(created["id"])
+        except error.HTTPError:
+            # Another process may have created the project concurrently.
+            projects = self._get_json("projects")
+            for project in projects:
+                if project.get("name") == project_name:
+                    return int(project["id"])
+            raise
+
     def log_run(
-        self, config: dict[str, Any], name: str = "default_run_name", project_id: int | None = None
+        self,
+        config: dict[str, Any],
+        name: str = "default_run_name",
+        project_id: int | None = None,
+        project_name: str = "default",
     ) -> dict[str, Any]:
         # Synchronous — caller needs the run_id before training starts.
-        payload = {"name": name, "status": "RUNNING", "config": config}
-        if project_id is not None:
-            payload["project_id"] = project_id
+        resolved_project_id = int(project_id) if project_id is not None else self._resolve_project_id(project_name)
+        payload = {"name": name, "status": "RUNNING", "config": config, "project_id": resolved_project_id}
         return self._send_json("POST", "runs", payload)
 
     def log_metrics(self, run_id: str, metric_name: str, metric_value: float, step: int | None = None) -> None:

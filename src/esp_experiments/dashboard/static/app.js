@@ -4,6 +4,7 @@
 
 const state = {
   runs: [],
+  runsByProject: new Map(),
   activeRunId: null,
   activeRunStatus: null,
   activeRunStartTime: null,
@@ -430,70 +431,80 @@ function _fallbackCopy(text, cb) {
 
 async function fetchProjects() {
   const res = await fetch('/api/projects', { cache: 'no-store' });
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
 }
 
-function renderProjectDropdown() {
-  const select = document.getElementById('project-select');
-  if (!select) return;
-  select.innerHTML = '';
-
-  const allOption = document.createElement('option');
-  allOption.value = '';
-  allOption.textContent = 'All Projects';
-  select.appendChild(allOption);
-
-  for (const project of state.projects) {
-    const opt = document.createElement('option');
-    opt.value = String(project.id);
-    opt.textContent = project.name;
-    if (project.id === state.activeProjectId) opt.selected = true;
-    select.appendChild(opt);
+function _rebuildRunsByProject() {
+  const grouped = new Map();
+  for (const run of state.runs) {
+    if (!run.project_id) continue;
+    if (!grouped.has(run.project_id)) grouped.set(run.project_id, []);
+    grouped.get(run.project_id).push(run);
   }
+  state.runsByProject = grouped;
 }
 
-function showProjectModal(show) {
-  const modal = document.getElementById('project-modal');
-  if (!modal) return;
-  modal.style.display = show ? 'flex' : 'none';
-  if (show) {
-    const nameInput = document.getElementById('project-name');
-    const descInput = document.getElementById('project-desc');
-    const errorEl = document.getElementById('project-form-error');
-    if (nameInput) nameInput.value = '';
-    if (descInput) descInput.value = '';
-    if (errorEl) errorEl.textContent = '';
-  }
+function getRunsForActiveProject() {
+  if (!state.activeProjectId) return [];
+  return state.runsByProject.get(state.activeProjectId) || [];
 }
 
-async function createProject(name, description) {
-  const res = await fetch('/api/projects', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, description }),
-  });
-  if (!res.ok) {
-    const payload = await res.json().catch(() => ({}));
-    throw new Error(payload.error || 'Failed to create project');
-  }
-  return await res.json();
-}
+function renderSidebarHeader() {
+  const titleEl = document.getElementById('sidebar-title');
+  const contextEl = document.getElementById('sidebar-context');
+  if (!titleEl || !contextEl) return;
 
-function filterRunsByProject(runs) {
-  if (!state.activeProjectId) return runs;
-  return runs.filter(run => run.project_id === state.activeProjectId);
+  if (!state.activeProjectId) {
+    titleEl.textContent = 'Projects';
+    contextEl.style.display = 'none';
+    contextEl.innerHTML = '';
+    return;
+  }
+
+  const project = state.projects.find(p => p.id === state.activeProjectId);
+  titleEl.textContent = 'Experiments';
+  contextEl.style.display = 'flex';
+  contextEl.innerHTML = `
+    <span class="sidebar-context-title" title="${esc(project?.name || 'Unknown project')}">${esc(project?.name || 'Unknown project')}</span>
+    <button class="sidebar-context-back" type="button" onclick="showProjectsList()">Back</button>
+  `;
 }
 
 // ─── Sidebar render ──────────────────────────────
 
-function renderSidebar(runs) {
-  runs = filterRunsByProject(runs);
+function renderProjectsSidebar() {
   const el = document.getElementById('run-list');
-  if (!runs.length) {
-    el.innerHTML = '<div class="placeholder-msg">No experiments yet</div>';
+  const projects = state.projects;
+  if (!projects.length) {
+    el.innerHTML = '<div class="placeholder-msg">No projects yet</div>';
     return;
   }
+
+  const prevScroll = el.scrollTop;
+  el.innerHTML = projects.map(project => {
+    const projectRuns = state.runsByProject.get(project.id) || [];
+    const runningCount = projectRuns.filter(r => r.status === 'RUNNING').length;
+    return `
+      <div class="project-card" data-project-id="${project.id}" onclick="selectProject(${project.id})">
+        <div class="project-card-name" title="${esc(project.name)}">${esc(project.name)}</div>
+        <div class="project-card-meta">
+          <span>${projectRuns.length} experiment${projectRuns.length === 1 ? '' : 's'}</span>
+          <span>${runningCount} running</span>
+        </div>
+      </div>`;
+  }).join('');
+  el.scrollTop = prevScroll;
+}
+
+function renderRunsSidebar() {
+  const runs = getRunsForActiveProject();
+  const el = document.getElementById('run-list');
+  if (!runs.length) {
+    el.innerHTML = '<div class="placeholder-msg">No experiments in this project</div>';
+    return;
+  }
+
   const prevScroll = el.scrollTop;
   el.innerHTML = runs.map(r => `
     <div class="run-card${r.id === state.activeRunId ? ' active' : ''}"
@@ -506,6 +517,41 @@ function renderSidebar(runs) {
       <div class="run-card-time">${fmtDate(r.start_time)} · ${fmtDur(r.start_time, r.end_time)}</div>
     </div>`).join('');
   el.scrollTop = prevScroll;
+}
+
+function renderSidebar() {
+  renderSidebarHeader();
+  if (state.activeProjectId) {
+    renderRunsSidebar();
+  } else {
+    renderProjectsSidebar();
+  }
+}
+
+function showProjectsList() {
+  state.activeProjectId = null;
+  state.activeRunId = null;
+  renderSidebar();
+  _stopDurTicker();
+  document.getElementById('main').innerHTML = '<div class="placeholder-msg">Select a project from the sidebar</div>';
+}
+
+function selectProject(projectId) {
+  state.activeProjectId = projectId;
+  renderSidebar();
+
+  const visibleRuns = getRunsForActiveProject();
+  if (!visibleRuns.length) {
+    state.activeRunId = null;
+    _stopDurTicker();
+    document.getElementById('main').innerHTML = '<div class="placeholder-msg">No experiments for this project</div>';
+    return;
+  }
+
+  const selectedStillVisible = visibleRuns.some(r => r.id === state.activeRunId);
+  if (!selectedStillVisible) {
+    selectRun(visibleRuns[0].id);
+  }
 }
 
 // ─── Poll active run ──────────────────────────────
@@ -632,33 +678,66 @@ async function selectRun(runId) {
 
 function _runsChanged(next) {
   if (next.length !== state.runs.length) return true;
-  const cur = new Map(state.runs.map(r => [r.id, r.status + r.max_step]));
-  return next.some(r => cur.get(r.id) !== r.status + r.max_step);
+  const cur = new Map(state.runs.map(r => [r.id, `${r.status}|${r.max_step}|${r.project_id}`]));
+  return next.some(r => cur.get(r.id) !== `${r.status}|${r.max_step}|${r.project_id}`);
+}
+
+function _projectsChanged(next) {
+  if (next.length !== state.projects.length) return true;
+  const cur = new Map(state.projects.map(p => [p.id, `${p.name}|${p.description || ''}`]));
+  return next.some(p => cur.get(p.id) !== `${p.name}|${p.description || ''}`);
 }
 
 // ─── Load run list ───────────────────────────────
 
 async function loadRuns() {
   try {
-    const res  = await fetch('/api/runs', { cache: 'no-store' });
+    const runsReq = fetch('/api/runs', { cache: 'no-store' });
+    const projectsReq = fetchProjects().catch((err) => {
+      console.error('Failed to refresh projects:', err);
+      return null;
+    });
+
+    const [res, projects] = await Promise.all([runsReq, projectsReq]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
     const runs = await res.json();
+    let rerenderSidebar = false;
+
+    if (projects) {
+      projects.sort((a, b) => a.name.localeCompare(b.name));
+      if (_projectsChanged(projects)) {
+        state.projects = projects;
+        rerenderSidebar = true;
+
+        if (state.activeProjectId && !state.projects.some(p => p.id === state.activeProjectId)) {
+          showProjectsList();
+          rerenderSidebar = false;
+        }
+      }
+    }
+
     const changed = _runsChanged(runs);
     if (changed) {
       state.runs = runs;
-      renderSidebar(runs);
+      _rebuildRunsByProject();
+      rerenderSidebar = true;
     }
 
-    const visibleRuns = filterRunsByProject(state.runs);
+    if (rerenderSidebar) {
+      renderSidebar();
+    }
 
-    // If selected run is not visible in the active project, clear selection
-    if (state.activeRunId && !visibleRuns.some(r => r.id === state.activeRunId)) {
+    const visibleRuns = getRunsForActiveProject();
+
+    // If currently in a project view and selected run disappeared, clear selection.
+    if (state.activeProjectId && state.activeRunId && !visibleRuns.some(r => r.id === state.activeRunId)) {
       state.activeRunId = null;
       document.getElementById('main').innerHTML = '<div class="placeholder-msg">Select an experiment run from the sidebar</div>';
     }
 
-    // Auto-select most recent visible run on first load
-    if (!state.activeRunId && visibleRuns.length) selectRun(visibleRuns[0].id);
+    // Auto-select most recent run on first load only when a project is selected.
+    if (state.activeProjectId && !state.activeRunId && visibleRuns.length) selectRun(visibleRuns[0].id);
     setConnState(true);
   } catch {
     document.getElementById('run-list').innerHTML = '<div class="placeholder-msg">Connection error</div>';
@@ -681,83 +760,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   try {
     state.projects = await fetchProjects();
-    renderProjectDropdown();
+    state.projects.sort((a, b) => a.name.localeCompare(b.name));
   } catch (e) {
     console.error('Failed to load projects:', e);
   }
 
+  renderSidebar();
   await loadRuns();
 
   const themeBtn = document.getElementById('btn-theme');
   themeBtn?.addEventListener('click', () => {
     const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     applyTheme(current === 'dark' ? 'light' : 'dark');
-  });
-
-  const projectSelect = document.getElementById('project-select');
-  projectSelect?.addEventListener('change', async (e) => {
-    const value = e.target.value;
-    state.activeProjectId = value ? parseInt(value, 10) : null;
-    renderSidebar(state.runs);
-
-    const visibleRuns = filterRunsByProject(state.runs);
-    if (!visibleRuns.some(r => r.id === state.activeRunId)) {
-      if (visibleRuns.length) {
-        selectRun(visibleRuns[0].id);
-      } else {
-        state.activeRunId = null;
-        document.getElementById('main').innerHTML = '<div class="placeholder-msg">No runs for this project</div>';
-      }
-    }
-  });
-
-  const createBtn = document.getElementById('btn-new-project');
-  createBtn?.addEventListener('click', () => showProjectModal(true));
-
-  const modalClose = document.getElementById('close-project-modal');
-  modalClose?.addEventListener('click', () => showProjectModal(false));
-
-  const projectForm = document.getElementById('project-form');
-  projectForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const nameEl = document.getElementById('project-name');
-    const descEl = document.getElementById('project-desc');
-    const errorEl = document.getElementById('project-form-error');
-    const name = nameEl?.value?.trim() || '';
-    const description = descEl?.value?.trim() || '';
-
-    if (!name) {
-      if (errorEl) errorEl.textContent = 'Project name is required';
-      return;
-    }
-
-    try {
-      const project = await createProject(name, description);
-      state.projects.push(project);
-      state.projects.sort((a, b) => a.name.localeCompare(b.name));
-      state.activeProjectId = project.id;
-      renderProjectDropdown();
-      showProjectModal(false);
-      renderSidebar(state.runs);
-
-      const visibleRuns = filterRunsByProject(state.runs);
-      if (!visibleRuns.length) {
-        state.activeRunId = null;
-        document.getElementById('main').innerHTML = '<div class="placeholder-msg">No runs for this project</div>';
-      }
-    } catch (err) {
-      if (errorEl) errorEl.textContent = err.message;
-    }
-  });
-
-  const projectModal = document.getElementById('project-modal');
-  projectModal?.addEventListener('click', (e) => {
-    if (e.target === projectModal) showProjectModal(false);
-  });
-
-  document.getElementById('btn-refresh').addEventListener('click', () => {
-    loadRuns();
-    refreshActiveRun();
   });
   setInterval(loadRuns, RUNS_POLL_MS);
   setInterval(refreshActiveRun, ACTIVE_RUN_POLL_MS);

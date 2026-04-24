@@ -29,7 +29,7 @@ class DummyConfig:
     steps: int = 1000
     lr: float = 1e-2
     seed: int = 7
-    project_id: int = None
+    project_name: str = None
 
 
 class DummyModel(nn.Module):
@@ -63,7 +63,7 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
 
     if tracker is not None:
         try:
-            run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment", project_id=cfg.project_id)
+            run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment", project_name=cfg.project_name)
             run_id = run.get("id")
         except Exception:
             tracker = None
@@ -106,5 +106,5 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
 
 
 if __name__ == "__main__":
-    final_loss = run_dummy_experiment(DummyConfig(project_id=1))
+    final_loss = run_dummy_experiment(DummyConfig(project_name="new"))
     print(f"dummy_experiment_complete final_loss={final_loss:.6f}")

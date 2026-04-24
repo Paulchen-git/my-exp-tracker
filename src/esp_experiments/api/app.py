@@ -149,11 +149,20 @@ def create_run() -> ResponseReturnValue:
     name = payload.get("name", "unnamed-run")
     status = payload.get("status", "RUNNING")
     config = payload.get("config", {})
-    project_id = payload.get("project_id")
+    project_id_raw = payload.get("project_id")
+
+    try:
+        project_id = int(project_id_raw)
+    except (TypeError, ValueError):
+        return jsonify({"error": "project_id is required and must be an integer"}), 400
 
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM PROJECTS WHERE id = %s", (project_id,))
+                if cur.fetchone() is None:
+                    return jsonify({"error": f"project_id {project_id} does not exist"}), 400
+
                 cur.execute(
                     """
                     INSERT INTO RUNS(status, start_time, end_time, config, name, project_id)
