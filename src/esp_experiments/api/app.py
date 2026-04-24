@@ -60,6 +60,66 @@ def _format_ts(value: datetime | object) -> str | object:
     return value
 
 
+# ─── Project CRUD Endpoints ─────────────────────────────
+
+
+@app.post("/projects")
+def create_project() -> ResponseReturnValue:
+    payload = request.get_json(silent=True) or {}
+    name = payload.get("name")
+    description = payload.get("description", "")
+    if not name:
+        return jsonify({"error": "Project name is required"}), 400
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO PROJECTS(name, description)
+                    VALUES (%s, %s)
+                    RETURNING id, name, description, created_at
+                    """,
+                    (name, description),
+                )
+                row = cur.fetchone()
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+    return jsonify(
+        {
+            "id": row[0],
+            "name": row[1],
+            "description": row[2],
+            "created_at": _format_ts(row[3]),
+        }
+    )
+
+
+@app.get("/projects")
+def list_projects() -> ResponseReturnValue:
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, name, description, created_at FROM PROJECTS ORDER BY created_at DESC")
+                rows = cur.fetchall()
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+    return jsonify([{"id": r[0], "name": r[1], "description": r[2], "created_at": _format_ts(r[3])} for r in rows])
+
+
+@app.delete("/projects/<int:project_id>")
+def delete_project(project_id: int) -> ResponseReturnValue:
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM PROJECTS WHERE id = %s RETURNING id", (project_id,))
+                row = cur.fetchone()
+                if not row:
+                    return jsonify({"error": "Project not found"}), 404
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+    return jsonify({"id": row[0], "deleted": True})
+
+
 @app.get("/health")
 def health() -> ResponseReturnValue:
     """Basic health endpoint with DB check.
@@ -89,17 +149,18 @@ def create_run() -> ResponseReturnValue:
     name = payload.get("name", "unnamed-run")
     status = payload.get("status", "RUNNING")
     config = payload.get("config", {})
+    project_id = payload.get("project_id")
 
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    INSERT INTO RUNS(status, start_time, end_time, config, name)
-                    VALUES (%s, NOW(), NULL, %s, %s)
-                    RETURNING id, status, start_time, end_time, config, name
+                    INSERT INTO RUNS(status, start_time, end_time, config, name, project_id)
+                    VALUES (%s, NOW(), NULL, %s, %s, %s)
+                    RETURNING id, status, start_time, end_time, config, name, project_id
                     """,
-                    (status, Json(config), name),
+                    (status, Json(config), name, project_id),
                 )
                 row = cur.fetchone()
     except Exception as exc:
@@ -113,6 +174,7 @@ def create_run() -> ResponseReturnValue:
             "end_time": _format_ts(row[3]) if row[3] else None,
             "config": row[4],
             "name": row[5],
+            "project_id": row[6],
         }
     )
 

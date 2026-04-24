@@ -49,9 +49,14 @@ class ExperimentTracker:
         with request.urlopen(req) as response:
             return json.loads(response.read().decode("utf-8"))
 
-    def log_run(self, config: dict[str, Any], name: str = "default_run_name") -> dict[str, Any]:
+    def log_run(
+        self, config: dict[str, Any], name: str = "default_run_name", project_id: int | None = None
+    ) -> dict[str, Any]:
         # Synchronous — caller needs the run_id before training starts.
-        return self._send_json("POST", "runs", {"name": name, "status": "RUNNING", "config": config})
+        payload = {"name": name, "status": "RUNNING", "config": config}
+        if project_id is not None:
+            payload["project_id"] = project_id
+        return self._send_json("POST", "runs", payload)
 
     def log_metrics(self, run_id: str, metric_name: str, metric_value: float, step: int | None = None) -> None:
         payload = {"run_id": run_id, "metric_name": metric_name, "value": metric_value}

@@ -9,6 +9,7 @@ This script intentionally keeps everything small and fast while exercising:
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass
 
 import torch
@@ -25,9 +26,10 @@ class DummyConfig:
     hidden_dim: int = 16
     output_dim: int = 1
     batch_size: int = 4
-    steps: int = 10
+    steps: int = 1000
     lr: float = 1e-2
     seed: int = 7
+    project_id: int = None
 
 
 class DummyModel(nn.Module):
@@ -61,7 +63,7 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
 
     if tracker is not None:
         try:
-            run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment")
+            run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment", project_id=cfg.project_id)
             run_id = run.get("id")
         except Exception:
             tracker = None
@@ -71,6 +73,7 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
     status = "FAILED"
     try:
         for step in range(1, cfg.steps + 1):
+            time.sleep(0.1)  # simulate some work
             x, y = make_batch(cfg)
 
             optimizer.zero_grad(set_to_none=True)
@@ -103,5 +106,5 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
 
 
 if __name__ == "__main__":
-    final_loss = run_dummy_experiment(DummyConfig())
+    final_loss = run_dummy_experiment(DummyConfig(project_id=1))
     print(f"dummy_experiment_complete final_loss={final_loss:.6f}")

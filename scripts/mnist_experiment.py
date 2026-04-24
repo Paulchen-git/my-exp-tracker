@@ -24,11 +24,11 @@ DATA_DIR = os.environ.get("MNIST_DATA_DIR", "/tmp/mnist_data")
 
 @dataclass
 class MNISTConfig:
-    hidden_dim: int = 32
+    hidden_dim: int = 8
     epochs: int = 10
-    batch_size: int = 64
+    batch_size: int = 128
     lr: float = 1e-3
-    val_fraction: float = 0.4
+    val_fraction: float = 0.6
     seed: int = 42
 
 
@@ -130,6 +130,22 @@ def run_mnist_experiment(cfg: MNISTConfig) -> dict[str, float]:
     metrics: dict[str, float] = {}
     status = "FAILED"
     try:
+        train_loss, train_acc = evaluate(model, train_loader, loss_fn, device)
+        val_loss, val_acc = evaluate(model, val_loader, loss_fn, device)
+
+        if tracker is not None and run_id is not None:
+            try:
+                for name, value in [
+                    ("train/loss", train_loss),
+                    ("train/acc", train_acc),
+                    ("val/loss", val_loss),
+                    ("val/acc", val_acc),
+                ]:
+                    tracker.log_metrics(run_id=run_id, metric_name=name, metric_value=value, step=0)
+            except Exception:
+                print("Failed to log initial metrics to tracker, continuing without tracking.")
+                pass
+
         for epoch in range(1, cfg.epochs + 1):
             model.train()
             train_total_loss, train_correct, train_n = 0.0, 0, 0

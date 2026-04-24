@@ -46,13 +46,35 @@
 
       <!-- Sidebar -->
       <aside class="sidebar">
-        <div class="sidebar-head">
-          <span class="sidebar-label">Experiments</span>
-          <button class="icon-btn" id="btn-refresh" title="Refresh">
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
-              <path d="M13.65 2.35A8 8 0 1 0 15 8h-1.5a6.5 6.5 0 1 1-1.14-3.72L10 6h4V2l-1.35 1.35 1 -1z"/>
-            </svg>
-          </button>
+        <div class="sidebar-head" style="flex-direction: column; align-items: stretch; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="sidebar-label">Project</span>
+            <select id="project-select" style="flex:1; min-width:0;"></select>
+            <button class="icon-btn" id="btn-new-project" title="New Project">+</button>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px;">
+            <span class="sidebar-label">Experiments</span>
+            <button class="icon-btn" id="btn-refresh" title="Refresh">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+                <path d="M13.65 2.35A8 8 0 1 0 15 8h-1.5a6.5 6.5 0 1 1-1.14-3.72L10 6h4V2l-1.35 1.35 1 -1z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <!-- Project creation modal -->
+        <div id="project-modal" class="modal" style="display:none;">
+          <div class="modal-content">
+            <span class="modal-close" id="close-project-modal">&times;</span>
+            <h2>New Project</h2>
+            <form id="project-form">
+              <label for="project-name">Name</label>
+              <input type="text" id="project-name" name="project-name" required />
+              <label for="project-desc">Description</label>
+              <textarea id="project-desc" name="project-desc" rows="2"></textarea>
+              <button type="submit">Create</button>
+            </form>
+            <div id="project-form-error" style="color:#e53e3e; margin-top:8px;"></div>
+          </div>
         </div>
         <div class="run-list" id="run-list">
           <div class="placeholder-msg">Loading…</div>

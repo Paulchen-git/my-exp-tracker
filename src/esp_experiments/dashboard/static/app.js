@@ -11,7 +11,9 @@ const state = {
   _durTicker: null,
   _activeFetchInFlight: false,
   _selectFetchInFlight: false,
-  collapsedSections: new Set(['config']), // track which sections are collapsed
+  collapsedSections: new Set(['config']),
+  projects: [],
+  activeProjectId: null,
 };
 
 const RUNS_POLL_MS = 1500;
@@ -424,9 +426,69 @@ function _fallbackCopy(text, cb) {
   document.body.removeChild(ta);
 }
 
+// ─── Project UI logic ─────────────────────────────
+
+async function fetchProjects() {
+  const res = await fetch('/api/projects', { cache: 'no-store' });
+  if (!res.ok) return [];
+  return await res.json();
+}
+
+function renderProjectDropdown() {
+  const select = document.getElementById('project-select');
+  if (!select) return;
+  select.innerHTML = '';
+
+  const allOption = document.createElement('option');
+  allOption.value = '';
+  allOption.textContent = 'All Projects';
+  select.appendChild(allOption);
+
+  for (const project of state.projects) {
+    const opt = document.createElement('option');
+    opt.value = String(project.id);
+    opt.textContent = project.name;
+    if (project.id === state.activeProjectId) opt.selected = true;
+    select.appendChild(opt);
+  }
+}
+
+function showProjectModal(show) {
+  const modal = document.getElementById('project-modal');
+  if (!modal) return;
+  modal.style.display = show ? 'flex' : 'none';
+  if (show) {
+    const nameInput = document.getElementById('project-name');
+    const descInput = document.getElementById('project-desc');
+    const errorEl = document.getElementById('project-form-error');
+    if (nameInput) nameInput.value = '';
+    if (descInput) descInput.value = '';
+    if (errorEl) errorEl.textContent = '';
+  }
+}
+
+async function createProject(name, description) {
+  const res = await fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, description }),
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error(payload.error || 'Failed to create project');
+  }
+  return await res.json();
+}
+
+function filterRunsByProject(runs) {
+  if (!state.activeProjectId) return runs;
+  return runs.filter(run => run.project_id === state.activeProjectId);
+}
+
 // ─── Sidebar render ──────────────────────────────
 
 function renderSidebar(runs) {
+  runs = filterRunsByProject(runs);
   const el = document.getElementById('run-list');
   if (!runs.length) {
     el.innerHTML = '<div class="placeholder-msg">No experiments yet</div>';
@@ -586,8 +648,17 @@ async function loadRuns() {
       state.runs = runs;
       renderSidebar(runs);
     }
-    // Auto-select most recent run on first load
-    if (!state.activeRunId && runs.length) selectRun(runs[0].id);
+
+    const visibleRuns = filterRunsByProject(state.runs);
+
+    // If selected run is not visible in the active project, clear selection
+    if (state.activeRunId && !visibleRuns.some(r => r.id === state.activeRunId)) {
+      state.activeRunId = null;
+      document.getElementById('main').innerHTML = '<div class="placeholder-msg">Select an experiment run from the sidebar</div>';
+    }
+
+    // Auto-select most recent visible run on first load
+    if (!state.activeRunId && visibleRuns.length) selectRun(visibleRuns[0].id);
     setConnState(true);
   } catch {
     document.getElementById('run-list').innerHTML = '<div class="placeholder-msg">Connection error</div>';
@@ -605,15 +676,83 @@ function setConnState(ok) {
 
 // ─── Boot ────────────────────────────────────────
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   initTheme();
 
-  loadRuns();
+  try {
+    state.projects = await fetchProjects();
+    renderProjectDropdown();
+  } catch (e) {
+    console.error('Failed to load projects:', e);
+  }
+
+  await loadRuns();
 
   const themeBtn = document.getElementById('btn-theme');
   themeBtn?.addEventListener('click', () => {
     const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     applyTheme(current === 'dark' ? 'light' : 'dark');
+  });
+
+  const projectSelect = document.getElementById('project-select');
+  projectSelect?.addEventListener('change', async (e) => {
+    const value = e.target.value;
+    state.activeProjectId = value ? parseInt(value, 10) : null;
+    renderSidebar(state.runs);
+
+    const visibleRuns = filterRunsByProject(state.runs);
+    if (!visibleRuns.some(r => r.id === state.activeRunId)) {
+      if (visibleRuns.length) {
+        selectRun(visibleRuns[0].id);
+      } else {
+        state.activeRunId = null;
+        document.getElementById('main').innerHTML = '<div class="placeholder-msg">No runs for this project</div>';
+      }
+    }
+  });
+
+  const createBtn = document.getElementById('btn-new-project');
+  createBtn?.addEventListener('click', () => showProjectModal(true));
+
+  const modalClose = document.getElementById('close-project-modal');
+  modalClose?.addEventListener('click', () => showProjectModal(false));
+
+  const projectForm = document.getElementById('project-form');
+  projectForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nameEl = document.getElementById('project-name');
+    const descEl = document.getElementById('project-desc');
+    const errorEl = document.getElementById('project-form-error');
+    const name = nameEl?.value?.trim() || '';
+    const description = descEl?.value?.trim() || '';
+
+    if (!name) {
+      if (errorEl) errorEl.textContent = 'Project name is required';
+      return;
+    }
+
+    try {
+      const project = await createProject(name, description);
+      state.projects.push(project);
+      state.projects.sort((a, b) => a.name.localeCompare(b.name));
+      state.activeProjectId = project.id;
+      renderProjectDropdown();
+      showProjectModal(false);
+      renderSidebar(state.runs);
+
+      const visibleRuns = filterRunsByProject(state.runs);
+      if (!visibleRuns.length) {
+        state.activeRunId = null;
+        document.getElementById('main').innerHTML = '<div class="placeholder-msg">No runs for this project</div>';
+      }
+    } catch (err) {
+      if (errorEl) errorEl.textContent = err.message;
+    }
+  });
+
+  const projectModal = document.getElementById('project-modal');
+  projectModal?.addEventListener('click', (e) => {
+    if (e.target === projectModal) showProjectModal(false);
   });
 
   document.getElementById('btn-refresh').addEventListener('click', () => {

@@ -346,6 +346,41 @@ html, body { height: 100%; background: var(--bg); color: var(--tx); font-family:
 }
 .copy-btn:hover { color: var(--tx); border-color: var(--tx-mid); }
 
+/* ─── Modal ─── */
+.modal {
+  position: fixed;
+  z-index: 1000;
+  left: 0; top: 0; width: 100vw; height: 100vh;
+  background: rgba(0,0,0,0.25);
+  display: flex; align-items: center; justify-content: center;
+}
+.modal-content {
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+  padding: 32px 28px 22px;
+  min-width: 320px;
+  max-width: 90vw;
+  position: relative;
+}
+.modal-close {
+  position: absolute; top: 12px; right: 16px;
+  font-size: 22px; color: var(--tx-dim); cursor: pointer;
+}
+.modal-close:hover { color: var(--s-fail); }
+.modal-content h2 { font-size: 18px; margin-bottom: 18px; color: var(--tx); }
+.modal-content label { display: block; font-size: 12px; color: var(--tx-mid); margin-bottom: 3px; margin-top: 10px; }
+.modal-content input, .modal-content textarea {
+  width: 100%; padding: 7px 10px; border-radius: 5px; border: 1px solid var(--border-soft);
+  font-size: 13px; margin-bottom: 8px; background: var(--surface); color: var(--tx);
+}
+.modal-content button[type="submit"] {
+  margin-top: 8px; padding: 7px 18px; border-radius: 5px; border: none;
+  background: var(--g1); color: #fff; font-weight: 600; font-size: 13px; cursor: pointer;
+  transition: background .18s;
+}
+.modal-content button[type="submit"]:hover { background: var(--g2); }
+
 /* ─── Stat cards ─── */
 .metric-stats {
   display: flex; flex-wrap: wrap; gap: 8px;

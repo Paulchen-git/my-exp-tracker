@@ -59,7 +59,83 @@ def serialize_run(row: psycopg2.extras.RealDictRow) -> dict[str, Any]:
         "start_time": row["start_time"].isoformat() if row["start_time"] else None,
         "end_time": row["end_time"].isoformat() if row["end_time"] else None,
         "config": config or {},
+        "project_id": row.get("project_id"),
     }
+
+
+@app.route("/api/projects", methods=["GET"])
+def list_projects() -> Response | tuple[Response, int]:
+    try:
+        with get_db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT id, name, description, created_at
+                    FROM projects
+                    ORDER BY created_at DESC
+                    """
+                )
+                rows = cur.fetchall()
+        return jsonify(
+            [
+                {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "description": row["description"],
+                    "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+                }
+                for row in rows
+            ]
+        )
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/projects", methods=["POST"])
+def create_project() -> Response | tuple[Response, int]:
+    payload = request.get_json(silent=True) or {}
+    name = payload.get("name")
+    description = payload.get("description", "")
+
+    if not name:
+        return jsonify({"error": "Project name is required"}), 400
+
+    try:
+        with get_db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO projects (name, description)
+                    VALUES (%s, %s)
+                    RETURNING id, name, description, created_at
+                    """,
+                    (name, description),
+                )
+                row = cur.fetchone()
+        return jsonify(
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "description": row["description"],
+                "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+            }
+        )
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/projects/<int:project_id>", methods=["DELETE"])
+def delete_project(project_id: int) -> Response | tuple[Response, int]:
+    try:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM projects WHERE id = %s RETURNING id", (project_id,))
+                row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Project not found"}), 404
+        return jsonify({"id": row[0], "deleted": True})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
 
 @app.route("/")
@@ -92,12 +168,12 @@ def api_state() -> Response | tuple[Response, int]:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 # Fetch all runs for sidebar
                 cur.execute("""
-                    SELECT r.id, r.name, r.status, r.start_time, r.end_time, r.config,
+                    SELECT r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id,
                            COUNT(m.id) AS metric_count,
                            MAX(m.step)  AS max_step
                     FROM runs r
                     LEFT JOIN metrics m ON r.id = m.run_id
-                    GROUP BY r.id, r.name, r.status, r.start_time, r.end_time, r.config
+                    GROUP BY r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id
                     ORDER BY r.start_time DESC
                 """)
                 runs_rows = cur.fetchall()
@@ -221,12 +297,12 @@ def list_runs() -> Response | tuple[Response, int]:
         with get_db() as conn:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 cur.execute("""
-                    SELECT r.id, r.name, r.status, r.start_time, r.end_time, r.config,
+                    SELECT r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id,
                            COUNT(m.id) AS metric_count,
                            MAX(m.step)  AS max_step
                     FROM runs r
                     LEFT JOIN metrics m ON r.id = m.run_id
-                    GROUP BY r.id, r.name, r.status, r.start_time, r.end_time, r.config
+                    GROUP BY r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id
                     ORDER BY r.start_time DESC
                 """)
                 rows = cur.fetchall()
