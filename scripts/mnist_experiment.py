@@ -30,6 +30,7 @@ class MNISTConfig:
     lr: float = 1e-3
     val_fraction: float = 0.6
     seed: int = 42
+    project_name: str = "dev_project"
 
 
 class MLP(nn.Module):
@@ -122,7 +123,7 @@ def run_mnist_experiment(cfg: MNISTConfig) -> dict[str, float]:
     tracker = ExperimentTracker(TRACKER_URL)
     run_id = None
     try:
-        run = tracker.log_run(config=cfg.__dict__, name="mnist_mlp")
+        run = tracker.log_run(config=cfg.__dict__, name="mnist_mlp", project_name=cfg.project_name)
         run_id = run.get("id")
     except Exception:
         tracker = None
