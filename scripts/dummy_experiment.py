@@ -106,5 +106,5 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
 
 
 if __name__ == "__main__":
-    final_loss = run_dummy_experiment(DummyConfig(project_name="new"))
+    final_loss = run_dummy_experiment(DummyConfig(project_name="dev_project"))
     print(f"dummy_experiment_complete final_loss={final_loss:.6f}")

@@ -1,36 +1,51 @@
+CREATE EXTENSION IF NOT EXISTS timescaledb;  -- must be first
+
 CREATE TABLE IF NOT EXISTS PROJECTS (
-    id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE,
+    id          SERIAL PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
     description TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS RUNS (
-    id SERIAL PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED')),
+    id         SERIAL PRIMARY KEY,
+    status     TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED')),
     start_time TIMESTAMPTZ NOT NULL,
-    end_time TIMESTAMPTZ,
-    config JSONB,
-    name TEXT NOT NULL,
+    end_time   TIMESTAMPTZ,
+    config     JSONB,
+    name       TEXT NOT NULL,
     project_id INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE RESTRICT
 );
 
+-- No more id column — you'd never look up a metric by surrogate id anyway.
+-- Primary key must include timestamp for hypertable partitioning.
 CREATE TABLE IF NOT EXISTS METRICS (
-    id SERIAL PRIMARY KEY,
-    run_id INTEGER NOT NULL REFERENCES RUNS(id) ON DELETE CASCADE,
+    timestamp   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    run_id      INTEGER NOT NULL REFERENCES RUNS(id) ON DELETE CASCADE,
     metric_name TEXT NOT NULL,
-    step INTEGER NOT NULL,
-    value DOUBLE PRECISION NOT NULL,
-    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    step        INTEGER NOT NULL,
+    value       DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (timestamp, run_id, metric_name)
 );
 
 CREATE TABLE IF NOT EXISTS MODELS (
-    id SERIAL PRIMARY KEY,
-    run_id INTEGER NOT NULL UNIQUE REFERENCES RUNS(id) ON DELETE CASCADE,
+    id         SERIAL PRIMARY KEY,
+    run_id     INTEGER NOT NULL UNIQUE REFERENCES RUNS(id) ON DELETE CASCADE,
     model_type TEXT NOT NULL,
-    artifact BYTEA NOT NULL,
-    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    artifact   BYTEA NOT NULL,
+    timestamp  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_metrics_run_id ON METRICS(run_id);
-CREATE INDEX IF NOT EXISTS idx_metrics_run_id_name_step ON METRICS(run_id, metric_name, step);
+-- Convert METRICS into a hypertable, partitioned by time
+SELECT create_hypertable('metrics', by_range('timestamp', INTERVAL '1 day'));
+
+-- This is still useful for dashboard queries: "give me all loss values for run 42"
+CREATE INDEX IF NOT EXISTS idx_metrics_run_id_name ON METRICS(run_id, metric_name);
+
+-- Enable compression on chunks older than 1 hour (tune to your needs)
+ALTER TABLE METRICS SET (
+    timescaledb.compress,
+    timescaledb.compress_segmentby = 'run_id, metric_name',
+    timescaledb.compress_orderby   = 'step ASC'
+);
+SELECT add_compression_policy('metrics', INTERVAL '7 days');

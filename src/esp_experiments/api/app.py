@@ -231,11 +231,6 @@ def finish_run(run_id: int) -> ResponseReturnValue:
 
 @app.post("/metrics")
 def log_metric() -> ResponseReturnValue:
-    """Log one metric point for a run.
-
-    Returns:
-        JSON payload containing the created metric fields.
-    """
     payload = request.get_json(silent=True) or {}
     try:
         run_id = int(payload["run_id"])
@@ -251,7 +246,7 @@ def log_metric() -> ResponseReturnValue:
                 """
                 INSERT INTO METRICS(run_id, metric_name, step, value, timestamp)
                 VALUES (%s, %s, %s, %s, NOW())
-                RETURNING id, run_id, metric_name, step, value, timestamp
+                RETURNING run_id, metric_name, step, value, timestamp
                 """,
                 (run_id, metric_name, step, value),
             )
@@ -259,12 +254,12 @@ def log_metric() -> ResponseReturnValue:
 
     return jsonify(
         {
-            "id": row[0],
-            "run_id": row[1],
-            "metric_name": row[2],
-            "step": row[3],
-            "value": row[4],
-            "timestamp": _format_ts(row[5]),
+            # "id" removed — no longer exists in the TimescaleDB schema
+            "run_id": row[0],
+            "metric_name": row[1],
+            "step": row[2],
+            "value": row[3],
+            "timestamp": _format_ts(row[4]),
         }
     )
 

@@ -1,7 +1,7 @@
 ---
 services:
   esp-experiments-db:
-    image: postgres:latest
+    image: timescale/timescaledb:latest-pg18
     container_name: esp-experiments-db
     environment:
       POSTGRES_USER: postgres
@@ -29,16 +29,16 @@ services:
     networks:
       - esp-experiments-network
 
-  esp-experiments-dashboard:
-    build: ./dashboard
-    container_name: esp-experiments-dashboard
-    depends_on:
-      esp-experiments-db:
-        condition: service_healthy
-    ports:
-      - "8080:8080"
-    networks:
-      - esp-experiments-network
+  # esp-experiments-dashboard:
+  #   build: ./dashboard
+  #   container_name: esp-experiments-dashboard
+  #   depends_on:
+  #     esp-experiments-db:
+  #       condition: service_healthy
+  #   ports:
+  #     - "8080:8080"
+  #   networks:
+  #     - esp-experiments-network
 
 networks:
   esp-experiments-network:
