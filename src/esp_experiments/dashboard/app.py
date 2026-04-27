@@ -169,8 +169,8 @@ def api_state() -> Response | tuple[Response, int]:
                 # Fetch all runs for sidebar
                 cur.execute("""
                     SELECT r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id,
-                           COUNT(m.id) AS metric_count,
-                           MAX(m.step)  AS max_step
+                        COUNT(*) AS metric_count,
+                        MAX(m.step) AS max_step
                     FROM runs r
                     LEFT JOIN metrics m ON r.id = m.run_id
                     GROUP BY r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id
@@ -298,8 +298,8 @@ def list_runs() -> Response | tuple[Response, int]:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 cur.execute("""
                     SELECT r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id,
-                           COUNT(m.id) AS metric_count,
-                           MAX(m.step)  AS max_step
+                        COUNT(*) AS metric_count,
+                        MAX(m.step) AS max_step
                     FROM runs r
                     LEFT JOIN metrics m ON r.id = m.run_id
                     GROUP BY r.id, r.name, r.status, r.start_time, r.end_time, r.config, r.project_id
