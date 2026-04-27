@@ -1,16 +1,16 @@
 ---
 services:
-  esp-experiments-db:
+  myexp-tracker-db:
     image: timescale/timescaledb:latest-pg18
-    container_name: esp-experiments-db
+    container_name: myexp-tracker-db
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
-      POSTGRES_DB: esp_experiments_db
+      POSTGRES_DB: myexp_tracker_db
     networks:
-      - esp-experiments-network
+      - myexp-tracker-network
     volumes:
-      - esp-experiments-db-data:/var/lib/postgresql
+      - myexp-tracker-db-data:/var/lib/postgresql
       - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -18,31 +18,31 @@ services:
       timeout: 5s
       retries: 5
 
-  esp-experiments-api:
+  myexp-tracker-api:
     build: ./api
-    container_name: esp-experiments-api
+    container_name: myexp-tracker-api
     depends_on:
-      esp-experiments-db:
+      myexp-tracker-db:
         condition: service_healthy
     ports:
       - "8500:8500"
     networks:
-      - esp-experiments-network
+      - myexp-tracker-network
 
-  esp-experiments-dashboard:
+  myexp-tracker-dashboard:
     build: ./dashboard
-    container_name: esp-experiments-dashboard
+    container_name: myexp-tracker-dashboard
     depends_on:
-      esp-experiments-db:
+      myexp-tracker-db:
         condition: service_healthy
     ports:
       - "8080:8080"
     networks:
-      - esp-experiments-network
+      - myexp-tracker-network
 
 networks:
-  esp-experiments-network:
+  myexp-tracker-network:
     driver: bridge
 
 volumes:
-  esp-experiments-db-data:
+  myexp-tracker-db-data:

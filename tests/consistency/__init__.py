@@ -1,1 +1,1 @@
-"""Header info specific to ESP"""
+"""Header info specific to MyExpTracker"""

@@ -16,7 +16,7 @@ from torch import nn
 from torch.utils.data import DataLoader, random_split
 from torchvision import datasets, transforms
 
-from esp_experiments.tracker.tracker import ExperimentTracker
+from myexp_tracker import ExperimentTracker
 
 TRACKER_URL = os.environ.get("TRACKER_URL", "http://localhost:8500")
 DATA_DIR = os.environ.get("MNIST_DATA_DIR", "/tmp/mnist_data")

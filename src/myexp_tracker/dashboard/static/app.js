@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════
-   ESP Experiments — Dashboard JS (MLHeart Pattern)
+  MyExpTracker — Dashboard JS
 ═══════════════════════════════════ */
 
 const state = {
@@ -19,7 +19,7 @@ const state = {
 
 const RUNS_POLL_MS = 1500;
 const ACTIVE_RUN_POLL_MS = 100;
-const THEME_STORAGE_KEY = 'esp.dashboard.theme';
+const THEME_STORAGE_KEY = 'myexp_tracker.dashboard.theme';
 
 function cssVar(name, fallback) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();

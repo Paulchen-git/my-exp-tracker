@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from esp_experiments.tracker.tracker import ExperimentTracker
+from myexp_tracker import ExperimentTracker
 
 TRACKER_URL = os.environ.get("TRACKER_URL", "http://localhost:8500")
 

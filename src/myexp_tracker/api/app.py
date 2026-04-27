@@ -30,9 +30,9 @@ def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
                 _pool = psycopg2.pool.ThreadedConnectionPool(
                     1,
                     10,
-                    host=os.getenv("POSTGRES_HOST", "esp-experiments-db"),
+                    host=os.getenv("POSTGRES_HOST", "myexp-tracker-db"),
                     port=int(os.getenv("POSTGRES_PORT", "5432")),
-                    dbname=os.getenv("POSTGRES_DB", "esp_experiments_db"),
+                    dbname=os.getenv("POSTGRES_DB", "myexp_tracker_db"),
                     user=os.getenv("POSTGRES_USER", "postgres"),
                     # dev-only default; set POSTGRES_PASSWORD in production
                     password=os.getenv("POSTGRES_PASSWORD", "password"),

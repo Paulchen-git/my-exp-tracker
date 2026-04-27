@@ -1,229 +1,559 @@
-# A Template for Python-Based Projects at Earth Species Project
+# MyExpTracker
 
-For 2025, ESP is focusing on credibility. In terms of code, credibility relies on **trust**, and trust in code comes from structure and correctness.
+An open-source experiment tracking system for organizing machine learning experiments, visualizing results in real-time, and collaborating with your team.
 
-The main idea behind this repository is to ensure structure, consistency, and correctness for ESP Python projects.
+**MyExpTracker** provides a simple Python client library (`ExperimentTracker`) that integrates into your training scripts, a REST API for data management, and a beautiful web dashboard for monitoring experiments across projects.
 
-This repository can be used as a starting point for new projects, and it helps maintain good practices through automatic testing and fixing. It can also be used to improve existing projects.
+## Features
 
-This new coding structure is based on three main principles:
+- **Simple Python API**: Initialize a tracker, log metrics and models with just a few lines of code
+- **Real-time Dashboard**: Monitor experiments live with interactive metric visualization
+- **Project Organization**: Group related experiments into projects for better organization
+- **Model Artifact Storage**: Automatically save and retrieve model checkpoints for each run
+- **REST API**: Full HTTP API for programmatic access to all data
+- **Docker Support**: Out-of-the-box Docker Compose setup for deployment
+- **Code Quality**: Built with ruff, pytest, and pre-commit hooks for consistency
 
-1. Documentation.
+## Quick Start
 
-2. Consistency.
+Get MyExpTracker running in under 2 minutes with Docker:
 
-3. Testing.
+```bash
+# Clone the repository
+git clone <repo-url>
+cd myexp_tracker
 
-All of these are automatically checked and/or updated through a two-step process:
+# Start all services (database, API, dashboard)
+docker-compose up
 
-1. **Pre-commit tests (using pre-commit hooks):** These tests and fixes happen every time you commit files. These quick tests ensure documentation and consistency. They should be fixed locally before pushing the code and serve as a guide for producing consistent code that follows good practices.
+# In another terminal, run an example experiment
+TRACKER_URL=http://localhost:8500 python scripts/dummy_experiment.py
+```
 
-2. **GitHub Continuous Integration (CI) tests:** These tests ensure documentation, consistency, and testing, and are required before merging any Pull Request. They can also be run manually before pushing, using `pytest`.
+Then visit **http://localhost:8080** to see the dashboard.
 
-# Your Feedback 🗣️
+## System Architecture
 
-This template aims to facilitate the life of ESP projects. If you end up struggling due to something, or if you think that something should be changed or improved, **please open an issue!** This template is meant to evolve.
+MyExpTracker consists of three main services:
 
-# How to Use This Template?
+```
+┌─────────────────────────────────────────────────┐
+│  Web Dashboard (http://localhost:8080)          │
+│  - Real-time metric visualization              │
+│  - Project & experiment management              │
+│  - Theme switching (dark/light)                 │
+└────────────────┬────────────────────────────────┘
+                 │ HTTP
+┌────────────────▼────────────────────────────────┐
+│  REST API (http://localhost:8500)              │
+│  - Project CRUD                                 │
+│  - Run management                               │
+│  - Metric logging                               │
+│  - Model storage                                │
+└────────────────┬────────────────────────────────┘
+                 │ SQL
+┌────────────────▼────────────────────────────────┐
+│  PostgreSQL + TimescaleDB (localhost:5432)     │
+│  - Efficient time-series metrics storage        │
+│  - Project & run metadata                       │
+│  - Model artifacts                              │
+└─────────────────────────────────────────────────┘
+```
 
-There are two main use cases:
+## Prerequisites
 
-1. Starting a new project from scratch.
+### For Docker Deployment
+- **Docker** (v20.10+)
+- **Docker Compose** (v2.0+)
 
-2. Adapting an existing project.
+### For Local Development
+- **Python** 3.10 or higher
+- **PostgreSQL** 18 (if not using Docker) with **TimescaleDB** extension
+- **uv** package manager (install via `pip install uv`)
 
-## Starting a New Project from Scratch
+## Installation & Setup
 
-**Files that require editing contain TODO (OSS) hints that you can search for.**
+### Option 1: Docker Compose (Recommended)
 
-1. **Create from a template:** On the top right of this repository's webpage, click on *Use this template*. Then, select *Create a new repository* and proceed as you normally would. This will create a new repository as a full copy of this one. You should see Continuous Integration start as an orange dot near the last merge in the branch (in the file explorer table header row).
+This is the easiest way to get started. All services (database, API, dashboard) run in isolated containers.
 
-2. **Customize your project information:** Open and edit the `pyproject.toml` file. You'll find fields under `[project]`, `[dependency-groups]`, `[project.urls]`, and `[tool.hatch.build.targets.wheel]` that need to be edited with the correct values. This includes project names, dependencies, descriptions, and links. Feel free to remove any descriptors that don't apply. The `packages` field under `[tool.hatch.build.targets.wheel]` should point to the directory containing your library (or libraries). If you don't need to build your code as a package, you can remove all the building information (leaving it by default won't hurt!).
+```bash
+# Clone the repository
+git clone <repo-url>
+cd myexp_tracker
 
-3. **Explore the structure:** Open `my_dummy_library` and look through the files to see how your code should be structured. Do the same with the `tests` folder.
+# Build and start all services in the background
+docker-compose up -d
 
-4. **Verify GitHub CI:** Check that the GitHub Continuous Integration is working. The orange dot from step one should now be a green checkmark, meaning the tests have passed. If it's a red cross, click on it for error details. If this happens, please create an issue in this repository, as it shouldn't occur.
+# Wait for services to be ready (check health)
+docker-compose ps
 
-5. **Set up your Python environment:** Install the package and required dependencies. You can use your preferred tool, but we recommend `uv`. Make sure to also install the `requirements-dev` packages. **`Important: Never manually update the requirements files.  Only update the pyproject.toml file, because the pre-commit hook automatically generates them!`**
+# View logs
+docker-compose logs -f
+```
 
-6. **Install pre-commit:** `pre-commit` will check that you're following the rules (described below) for the files you stage with `git add` before committing. First, run `pre-commit install`. After that, every commit will trigger the consistency tests.
+The services will be available at:
+- **Dashboard UI**: http://localhost:8080
+- **API Server**: http://localhost:8500
+- **Database**: localhost:5432 (PostgreSQL)
 
-7. **Run the tests:** To see how the tests work, run both the docstring tests and the integration/unit tests. Run the unit tests with `pytest tests --base_folder my_dummy_library` and the docstring tests with `pytest --doctest-modules my_dummy_library`. The docstring test command might create a `.pytest_cache` folder, which you may need to delete before running `pytest tests` (if you ran the docstring tests first). Everything should pass.
+To stop the services:
 
-8. **Prepare for your project:** You can now delete the `my_dummy_library` folder and replace it with your `your_library` folder.  Remember to update `.github/workflows/pythonapp.yaml` at the line `pytest --doctest-modules my_dummy_library` with your new library name.  You can also delete the example test files `test_VanillaNN.py` in `tests/integration` and `test_linear.py` in `tests/unittests` and replace them with your own test files.  (You can also keep the example files for reference and add your library.)  You can also delete or replace the `README.md` file.
+```bash
+docker-compose down
+```
 
-9. **Add, commit, and push!** GitHub CI might complain if there are no tests, but this will change once you add your test files.
+To remove all data and start fresh:
 
-## Adapting an Existing Project
+```bash
+docker-compose down -v
+```
 
-This assumes that you haven't set up GitHub continuous integration workflows before. If you have, you'll need to merge your existing workflows with these ones. This process depends heavily on the project, and you might need help from the engineering team. If these simplified steps aren't clear enough for your project, please contact the engineering team.
+### Option 2: Local Development Setup
 
-1. Clone this repository.
+If you want to run the application locally without Docker (useful for development):
 
-2. Create a new branch in your repository.
+#### Step 1: Install Python Dependencies
 
-3. **Migrate to `pyproject.toml:`** If you don't have a `pyproject.toml` file, copy the one from this repository into yours. If you do have one, make sure that **all** the fields from this `pyproject.toml` are copied into yours.  Make sure the fields under `[project]`, `[dependency-groups]`, `[project.urls]`, and `[tool.hatch.build.targets.wheel]` are filled with values that reflect your project.
+```bash
+# Install uv (fast Python package manager)
+pip install uv
 
-4. **Copy files and folders:** Copy `.github/workflows`, `.dict-allowed.txt`, `conftest.py`, `tests`, and `.pre-commit-config.yaml` to the root of your GitHub repository.
+# Create and activate virtual environment, install dependencies
+uv sync
 
-5. **Set up the tests:** First, initialize pre-commit (after updating your environment with the new `pyproject.toml` and the development tools): `pre-commit install`.  Then, update `.github/workflows/pythonapp.yaml` with your library's name, replacing  `my_dummy_library` at the line `pytest --doctest-modules my_dummy_library`.  Replace the example test files `test_VanillaNN.py` in `tests/integration` and `test_linear.py` in `tests/unittests` with your own test files.  Your test files should be named `test_*` or `check_*`.
+# Install pre-commit hooks for code quality checks
+pre-commit install
+```
 
-6. **Push the copied files:** Use `git add` and `push` to upload the copied files. This will trigger the GitHub CI, but it will likely fail initially because your code isn't properly formatted yet.
+#### Step 2: Set Up PostgreSQL Database
 
-7. **Refactor your code:** This is a long process. We recommend fixing your files one by one, following the rules. To see the specific errors, make a change in one of your library files, use `git add`, and try to commit. Pre-commit will show you a list of changes to make.  Look at the example files in `my_dummy_library` to see the correct formatting. After making the changes, add the file again, commit, and move on to the next one.
+```bash
+# Install PostgreSQL 18 and TimescaleDB extension
+# On macOS with Homebrew:
+brew install postgresql timescaledb-bundle
 
-8. **Open a Pull Request:** Once you've made the changes, open a Pull Request and check for any CI errors (at the bottom of the PR).  You can test the CI tests locally by running  `pytest tests` and `pytest --doctest-modules my_dummy_library`. If these tests pass locally and pre-commit isn't complaining, then the GitHub CI should also pass.
+# Start PostgreSQL
+brew services start postgresql
 
-# Explanation of The Tools
+# Create database and enable TimescaleDB
+createdb myexp_tracker_db
+psql myexp_tracker_db -c "CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE;"
 
-This template uses two tools: [ruff](https://github.com/astral-sh/ruff) for code homogeneity and small bugs catching and [pytest](https://docs.pytest.org/en/stable/) for docstring, unitary and integration testing. This section will give a few details about docstrings, ruff linting and unitary/integration tests.
+# Initialize schema
+psql myexp_tracker_db < src/myexp_tracker/database/init.sql
+```
 
-## Documentation of Code Functionality: Docstrings and Doctest
+#### Step 3: Start API and Dashboard Services
 
-A **docstring** serves as an essential component of code documentation, providing explanatory text that details the purpose and usage of functions, modules, classes, and methods.  Adhering to a standardized format enhances readability and facilitates the use of automated documentation tools. In principel, we want every class and function to have a docstring. These, of course, can be rather short for simple functions. If you really wish to have a few functions without any docstring, the only solution is to put them in a separate file and modify the `.github/workflows/pythonapp.yaml` line corresponding from `pytest tests/consistency/test_docstrings.py --base_folder my_dummy_library` to `pytest tests/consistency/test_docstrings.py --base_folder my_dummy_library --skip_files_list file_to_skip.py` with `file_to_skip.py` being the name of your file.
+```bash
+# Terminal 1: Start the API server
+POSTGRES_HOST=localhost POSTGRES_DB=myexp_tracker_db POSTGRES_USER=<your-user> \
+POSTGRES_PASSWORD=<your-password> python src/myexp_tracker/api/app.py
 
-One widely adopted convention for structuring docstrings is the **NumPy style**. This format promotes clarity and consistency through the use of specific sections.
+# Terminal 2: Start the dashboard
+POSTGRES_HOST=localhost POSTGRES_DB=myexp_tracker_db POSTGRES_USER=<your-user> \
+POSTGRES_PASSWORD=<your-password> python src/myexp_tracker/dashboard/app.py
 
-Consider the following function with a NumPy-style docstring:
+# Terminal 3: Run an experiment
+TRACKER_URL=http://localhost:8500 python scripts/dummy_experiment.py
+```
+
+## Project Structure
+
+```
+myexp_tracker/
+├── README.md                          # This file
+├── pyproject.toml                     # Project metadata & dependencies
+├── requirements.txt                   # Pinned dependencies (auto-generated)
+├── conftest.py                        # Pytest configuration
+├── docker-compose.yml                 # Multi-service orchestration
+│
+├── src/myexp_tracker/                 # Main package
+│   ├── __init__.py                    # Exports ExperimentTracker
+│   ├── tracker/
+│   │   └── tracker.py                 # Client library for logging experiments
+│   ├── api/
+│   │   ├── app.py                     # REST API server (Flask)
+│   │   ├── Dockerfile                 # API container definition
+│   │   └── requirements.txt           # API dependencies
+│   ├── dashboard/
+│   │   ├── app.py                     # Dashboard backend (Flask)
+│   │   ├── Dockerfile                 # Dashboard container definition
+│   │   ├── requirements.txt           # Dashboard dependencies
+│   │   ├── templates/
+│   │   │   └── index.html             # Single-page app template
+│   │   └── static/
+│   │       ├── app.js                 # Client-side logic (polling, charting)
+│   │       └── style.css              # Styling (dark/light themes)
+│   ├── database/
+│   │   └── init.sql                   # Database schema & hypertable setup
+│   └── docker-compose.yml             # Service definitions
+│
+├── scripts/                           # Example experiments
+│   ├── dummy_experiment.py            # Fast integration test (10 steps)
+│   ├── function_approx_experiment.py  # MLP training with train/val split
+│   └── mnist_experiment.py            # Full MNIST classification
+│
+├── tests/
+│   ├── consistency/
+│   │   ├── test_docstrings.py         # NumPy-style docstring validation
+│   │   └── __init__.py
+│   └── utils/
+│       ├── check_docstrings.py        # Docstring inspection utilities
+│       └── __init__.py
+│
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                     # GitHub Actions: pytest + ruff
+│       └── pre-commit.yml             # Pre-commit hook runner
+│
+└── .pre-commit-config.yaml            # Local code quality checks
+```
+
+## Development Workflow
+
+### Code Quality with Ruff
+
+All code must pass ruff linting and formatting:
+
+```bash
+# Check for linting issues
+ruff check src/myexp_tracker
+
+# Automatically fix formatting issues
+ruff format src/myexp_tracker
+
+# Check code style issues
+ruff check --select E,W,F src/myexp_tracker
+```
+
+These checks run automatically on every `git commit` via pre-commit hooks.
+
+### Running Tests
+
+```bash
+# Run all unit and integration tests
+pytest tests/
+
+# Run docstring tests (verify examples in docstrings work)
+pytest --doctest-modules src/myexp_tracker
+
+# Run consistency tests (NumPy-style docstrings)
+pytest tests/consistency/test_docstrings.py --base_folder src/myexp_tracker
+
+# Run specific test file
+pytest tests/test_example.py -v
+
+# Run with coverage report
+pytest tests/ --cov=src/myexp_tracker
+```
+
+### Git Workflow with Pre-commit Hooks
+
+Pre-commit hooks automatically check code quality before each commit:
+
+```bash
+# First-time setup: install the hooks
+pre-commit install
+
+# Hooks will now run automatically on `git commit`
+# To manually run hooks on all files:
+pre-commit run --all-files
+
+# To skip hooks for emergency fixes (not recommended):
+git commit --no-verify
+```
+
+## Using the ExperimentTracker API
+
+### Basic Usage in Your Training Script
 
 ```python
-def add_two_numbers(number1 : float, number2 : float):
-  """Computes the sum of two numerical inputs.
+from myexp_tracker import ExperimentTracker
+import os
 
-  Parameters
-  ----------
-  number1 : int
-      The first addend.
-  number2 : int
-      The second addend.
+# Initialize tracker (points to API server)
+tracker_url = os.environ.get("TRACKER_URL", "http://localhost:8500")
+tracker = ExperimentTracker(tracker_url)
 
-  Returns
-  -------
-  int
-      The arithmetic sum of the two input numbers.
+# Define your experiment configuration
+config = {
+    "learning_rate": 1e-3,
+    "batch_size": 32,
+    "epochs": 100,
+    "optimizer": "Adam",
+}
 
-  Examples
-  --------
-  >>> add_two_numbers(5, 3)
-  8
-  >>> add_two_numbers(-1, 10)
-  9
-  """
-  return number1 + number2
-  ```
+# Create a run (blocks until run ID is available)
+run = tracker.log_run(
+    config=config,
+    name="experiment_1",
+    project_name="my_project"
+)
+run_id = run["id"]
 
-Doctest is an integrated Python module that enables the execution of examples embedded within docstrings as automated tests. This functionality ensures the accuracy of the examples and verifies that the code behaves as anticipated.
+# Training loop: log metrics at each step
+for epoch in range(100):
+    # ... your training code ...
+    train_loss = compute_loss(model, train_data)
+    val_loss = compute_loss(model, val_data)
+    
+    # Log metrics (async - returns immediately, buffered write)
+    tracker.log_metrics(
+        run_id=run_id,
+        metric_name="train/loss",
+        metric_value=train_loss,
+        step=epoch
+    )
+    tracker.log_metrics(
+        run_id=run_id,
+        metric_name="val/loss",
+        metric_value=val_loss,
+        step=epoch
+    )
 
-In the above example, the piece of code run and tested by doctest is below the
-`Examples` tag. If the results are different from 8 or 9, an error will be generated. Importantly, this also give a clear example of how to use your code.
+# Save your model checkpoint
+tracker.log_model(
+    model=model,
+    run_id=run_id,
+    model_type="pytorch"
+)
 
-You can run doctest on your files outside of the GitHub CI if you want:
-
-```Bash
-python -m doctest my_module.py
-```
-If all doctests pass successfully, no output will be displayed. This signifies successful verification. If a doctest fails, an error message will be presented, indicating the specific example that failed and the discrepancy between the expected and actual output.
-
-## Homogeneous and Correct Code with Ruff
-
-[Ruff](https://github.com/astral-sh/ruff) functions as an automated code analysis tool, akin to a sophisticated proofreader and style advisor for your Python projects. It systematically examines your codebase, verifying compliance with a multitude of predefined rules to ensure adherence to established conventions and to identify potential sources of errors.
-
-## Scope of Rules Under Consideration
-
-We have pre-selected an ensemble of rules, but this may change in the future. These categories encompass a range of aspects related to code style, potential errors, and documentation standards:
-
-* **E4:** Pertains to the appropriate use of blank lines to enhance code readability.
-* **E7:** Addresses the consistent application of spacing around operators (e.g., +, -, =).
-* **E9:** Identifies issues related to the presence or absence of a newline character at the end of a file.
-* **F:** Flags common programming errors and constructs that may lead to unexpected behavior.
-* **DOC:** Verifies the presence and quality of docstrings, which serve as explanatory documentation for code elements.
-* **B9:** Detects potential bugs, particularly those arising from misunderstandings of how certain code constructs function.
-* **B:** An additional set of rules focused on preventing the introduction of bugs.
-* **E:** A general category encompassing style recommendations from the Pycodestyle tool.
-* **W:** Highlights potential issues that, while not immediate errors, could lead to problems in the future.
-* **ANN:** Encourages the use of type hints to improve code clarity regarding the expected data types of variables and function arguments.
-
-Some of these rules will be blocking, as in you will need to make the changes yourself and re-commit the file, while others will be automatically fixed by ruff. In the latter case, you would still need to re-commit the impacted file.
-
-# Pytest: Unit and Integration Testing
-
-Testing ensures code correctness and reliability.
-
-- **Unit Testing:** Verifies individual components (functions, methods) in isolation.
-- **Integration Testing:** Validates the interaction between different components, like legos.
-
-Pytest simplifies test creation and execution in Python.
-
-## Writing Tests
-
-1. **Test Files:** Create files named test_*.py.
-2. **Test Functions:** Define functions named test_*().
-3. **Assertions:** Use assert to verify expected outcomes.
-
-Let's start with a simple suit of functions:
-
-```python
-# check_higher.py
-
-def add(x : float, y : float):
-  """Adds two numbers together."""
-  return x + y
-
-def check_if_higher(value : float):
-  """Checks if a grade is passing (60 or above)."""
-  return value >= 60
-
-def format_answer(name : str, value : float):
-  """Creates a feedback message based on the value."""
-  if check_if_higher(value):
-    return f"The {name} is higher than 60 {value}."
-  else:
-    return f"The {name} is lower than 60 {value}."
+# Mark run as complete (flushes all queued metrics)
+tracker.finish_run(run_id=run_id, status="FINISHED")
 ```
 
-Unit tests are all about checking if individual parts (like our add function or check_if_higher function) work correctly on their own. We could create a `test_check_higher.py` file in `tests/unittests`:
+### API Reference
 
-```python
-# test_check_higher.py
-import pytest
-from check_higher import add, check_if_higher
+#### `ExperimentTracker(tracker_url)`
 
-def test_add_positive_numbers():
-  """Tests adding two positive numbers."""
-  assert add(5, 3) == 8
+Initialize a connection to the tracking server.
 
-def test_add_negative_numbers():
-  """Tests adding two negative numbers."""
-  assert add(-2, -4) == -6
+**Parameters:**
+- `tracker_url` (str): URL of the API server (default: `http://localhost:8500`)
 
-def test_add_positive_and_negative():
-  """Tests adding a positive and a negative number."""
-  assert add(10, -5) == 5
+#### `tracker.log_run(config, name, project_name=None)`
 
-def test_check_if_passed_passing_grade():
-  """Tests if higher is correctly identified."""
-  assert check_if_higher(75) is True
+Create a new run to track an experiment.
 
-def test_check_if_passed_failing_grade():
-  """Tests if lower is correctly identified."""
-  assert check_if_higher(50) is False
+**Parameters:**
+- `config` (dict): Configuration parameters to save with the run
+- `name` (str): Human-readable name for this run
+- `project_name` (str, optional): Project to organize this run under
 
-def test_check_if_passed_borderline_grade():
-  """Tests if the borderline passing value is correctly identified."""
-  assert check_if_higher(60) is True
+**Returns:** Dict with `id` (run_id for subsequent calls)
+
+#### `tracker.log_metrics(run_id, metric_name, metric_value, step)`
+
+Log a metric value (queued asynchronously).
+
+**Parameters:**
+- `run_id` (str): ID returned from `log_run()`
+- `metric_name` (str): Name of the metric (e.g., `train/loss`)
+- `metric_value` (float): Value to log
+- `step` (int): Training step or epoch number
+
+#### `tracker.log_model(model, run_id, model_type)`
+
+Save a model checkpoint.
+
+**Parameters:**
+- `model`: Model object (pickled and stored)
+- `run_id` (str): ID returned from `log_run()`
+- `model_type` (str): Type of model (e.g., `pytorch`, `tensorflow`)
+
+#### `tracker.finish_run(run_id, status)`
+
+Mark a run as complete and flush all queued metrics.
+
+**Parameters:**
+- `run_id` (str): ID returned from `log_run()`
+- `status` (str): Final status (`FINISHED`, `FAILED`, etc.)
+
+## REST API Endpoints
+
+If you prefer to use the HTTP API directly:
+
+```bash
+# Create a project
+curl -X POST http://localhost:8500/projects \
+  -H "Content-Type: application/json" \
+  -d '{"name": "my_project", "description": "Test project"}'
+
+# Create a run
+curl -X POST http://localhost:8500/runs \
+  -H "Content-Type: application/json" \
+  -d '{"project_id": 1, "name": "run_1", "config": {"lr": 0.001}}'
+
+# Log a metric
+curl -X POST http://localhost:8500/metrics \
+  -H "Content-Type: application/json" \
+  -d '{"run_id": 1, "name": "loss", "value": 0.45, "step": 10}'
+
+# Get all projects
+curl http://localhost:8500/projects
+
+# Get metrics for a run
+curl http://localhost:8500/runs/1
+
+# Health check
+curl http://localhost:8500/health
 ```
 
-This can be tested with `pytest test_check_higher.py`.
+## Web Dashboard
 
-Integration tests operate at a higher level. They typically are the example script that you would put on your repository. For instance, let's say that you have a library that helps to train a model for bird song detection. A good integration test would be a minimal example loading mockup data, instantiating the model, training for a few epochs and checking that the loss is actually decreasing. This ensures that when all the blocks of your library are connected together, they behave as expected.
+Access the dashboard at **http://localhost:8080** to:
 
-## :warning: :warning: How to skip doctest and pre-commit tests on a folder
+1. **View Projects**: See all projects and their experiments
+2. **Select Runs**: Choose experiments to inspect in detail
+3. **Visualize Metrics**: Interactive charts showing metric trends over steps
+4. **Toggle Theme**: Switch between dark and light modes (preference saved)
+5. **Export Data**: View raw metric data
 
-We strongly advise against leaving a folder or files out of the linting and doctests. New ESP code bases should adhere to the standards detailed in this repository. If you were to release some code under the ESP organisation while leaving some parts of the code unchecked, we would most likely need to chat with you to verify that there isn't any other possible solution. If you still want to proceed, you must simply exclude the folder to skip into your `pyproject.toml`:
+### Dashboard Features
 
+- **Real-time Updates**: Metrics refresh every 100ms for active runs
+- **Multi-run Comparison**: View multiple runs side-by-side
+- **Responsive Design**: Works on desktop, tablet, and mobile
+- **Performance**: Efficient pagination for large experiment datasets
+
+## Example Scripts
+
+The repository includes complete example experiments demonstrating MyExpTracker usage:
+
+### 1. Dummy Experiment (Fast Integration Test)
+
+```bash
+TRACKER_URL=http://localhost:8500 python scripts/dummy_experiment.py
 ```
-[tool.ruff]
-exclude = ["my_folder"]
+
+Trains a simple 2-layer neural network for 1000 steps in ~2 minutes. Good for testing your setup.
+
+### 2. Function Approximation
+
+```bash
+TRACKER_URL=http://localhost:8500 python scripts/function_approx_experiment.py
 ```
 
-and then remove it from the call to doctest `pytest tests/consistency --base_folder my_dummy_library # make sure that your folder is not into base_folder` in `.github/workflows/pythonapp.yaml`. If your folder is at the same level than other folders to test, you can just make multiple calls to `pytest tests/consistency --base_folder1`, `pytest tests/consistency --base_folder2`.
+Trains an MLP to approximate $ f(x) = x \sin(5\pi x) $ with train/validation split. Demonstrates:
+- Multiple metrics per run
+- Train/validation split
+- Real training workflow
+
+### 3. MNIST Classification
+
+```bash
+TRACKER_URL=http://localhost:8500 python scripts/mnist_experiment.py
+```
+
+Full MNIST dataset training with accuracy tracking. Demonstrates:
+- Dataset integration
+- Multi-epoch training
+- Real-world use case
+
+For each script, check the dashboard at http://localhost:8080 to see metrics updating in real-time.
+
+## Troubleshooting
+
+### Database Connection Failed
+
+**Problem**: `psycopg2.OperationalError: could not connect to server`
+
+**Solution**:
+- Verify PostgreSQL is running: `pg_isready -h localhost`
+- Check credentials in environment variables or docker-compose.yml
+- Ensure database exists: `psql -l | grep myexp_tracker_db`
+
+### Port Already in Use
+
+**Problem**: `Address already in use` when starting services
+
+**Solution**:
+```bash
+# Find process using port 8500 (API)
+lsof -i :8500
+
+# Find process using port 8080 (Dashboard)
+lsof -i :8080
+
+# Kill the process
+kill -9 <PID>
+```
+
+### Docker Services Won't Start
+
+**Problem**: `docker-compose up` fails or services crash
+
+**Solution**:
+```bash
+# Check service logs
+docker-compose logs <service-name>
+
+# Example: check API logs
+docker-compose logs myexp-tracker-api
+
+# Rebuild images
+docker-compose down
+docker-compose build --no-cache
+docker-compose up
+```
+
+### Metrics Not Appearing in Dashboard
+
+**Problem**: Logged metrics don't show up
+
+**Solution**:
+1. Verify API is running: `curl http://localhost:8500/health`
+2. Check tracker initialization: `TRACKER_URL=http://localhost:8500`
+3. Ensure `finish_run()` was called (flushes buffered metrics)
+4. Check API logs: `docker-compose logs myexp-tracker-api`
+
+### Pre-commit Hooks Failing
+
+**Problem**: Commits blocked by ruff or other checks
+
+**Solution**:
+```bash
+# Automatically fix formatting issues
+ruff format src/myexp_tracker
+
+# Manually fix linting errors
+ruff check src/myexp_tracker --fix
+
+# Then re-commit
+git add .
+git commit -m "Fix code quality issues"
+```
+
+## Contributing
+
+Contributions are welcome! Please follow these guidelines:
+
+1. **Fork and branch**: Create a feature branch from `main`
+2. **Install pre-commit**: `pre-commit install` before making changes
+3. **Follow code standards**: All code must pass `ruff` and `pytest`
+4. **Add tests**: Include tests for new features
+5. **Write docstrings**: Use NumPy-style docstrings for all functions/classes
+6. **Open a PR**: Submit a pull request with a clear description
+
+### Development Commands
+
+```bash
+# Run all checks locally (same as CI)
+pytest tests/
+pytest --doctest-modules src/myexp_tracker
+ruff check src/myexp_tracker
+ruff format src/myexp_tracker
+pre-commit run --all-files
+```
+
+## License
+
+[Add your license here]
+
+## Support
+
+- **Issues**: Open an issue on GitHub for bugs and feature requests
+- **Documentation**: See the docstrings in the code for detailed API docs
+- **Examples**: Check `scripts/` for working examples

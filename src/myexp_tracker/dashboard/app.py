@@ -13,9 +13,9 @@ from flask import Flask, Response, jsonify, render_template, request
 app = Flask(__name__)
 
 _DB_CONFIG = {
-    "host": os.environ.get("POSTGRES_HOST", "esp-experiments-db"),
+    "host": os.environ.get("POSTGRES_HOST", "myexp-tracker-db"),
     "port": int(os.environ.get("POSTGRES_PORT", 5432)),
-    "dbname": os.environ.get("POSTGRES_DB", "esp_experiments_db"),
+    "dbname": os.environ.get("POSTGRES_DB", "myexp_tracker_db"),
     "user": os.environ.get("POSTGRES_USER", "postgres"),
     # dev-only default; set POSTGRES_PASSWORD in production
     "password": os.environ.get("POSTGRES_PASSWORD", "password"),

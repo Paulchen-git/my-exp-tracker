@@ -1,9 +1,9 @@
 ---
-# CI for ESP projects. There are two jobs: one on GitHub-hosted runners and one
-# on ESP's self-hosted GKE runners. The self-hosted job is recommended if your
+# CI for MyExpTracker projects. There are two jobs: one on GitHub-hosted runners and one
+# on MyExpTracker's self-hosted GKE runners. The self-hosted job is recommended if your
 # project needs access to Google Cloud (private pypi, GCS, etc.).
 
-# TODO (OSS): change my_dummy_library to dir name of your own library
+# TODO (OSS): change myexp_tracker to dir name of your own library
 
 name: CI
 
@@ -53,7 +53,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          # TODO (OSS) uncomment if you have dependencies on ESP's private pypi
+          # TODO (OSS) uncomment if you have dependencies on MyExpTracker's private pypi
           # repository
           # uv tool install keyring \
           #   --with keyrings.google-artifactregistry-auth
@@ -68,18 +68,18 @@ jobs:
           uv run deptry .
       - name: Consistency tests with pytest
         run: |
-          uv run pytest tests/consistency --base_folder my_dummy_library
+          uv run pytest tests/consistency --base_folder myexp_tracker
       - name: Unittests with pytest
         run: |
           uv run pytest tests/unittests
       - name: Doctests with pytest
         run: |
-          uv run pytest --doctest-modules my_dummy_library
+          uv run pytest --doctest-modules myexp_tracker
       - name: Integration tests with pytest
         run: |
           uv run pytest tests/integration
 
-  # Runs on ESP's self-hosted runners on GKE. GCP credentials are available
+  # Runs on MyExpTracker's self-hosted runners on GKE. GCP credentials are available
   # automatically via the node's service account — no workload identity
   # federation or secrets needed.
   tests-self-hosted:
@@ -100,7 +100,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          # TODO (OSS) uncomment if you have dependencies on ESP's private pypi
+          # TODO (OSS) uncomment if you have dependencies on MyExpTracker's private pypi
           # repository
           # uv tool install keyring \
           #   --with keyrings.google-artifactregistry-auth
@@ -115,13 +115,13 @@ jobs:
           uv run deptry .
       - name: Consistency tests with pytest
         run: |
-          uv run pytest tests/consistency --base_folder my_dummy_library
+          uv run pytest tests/consistency --base_folder myexp_tracker
       - name: Unittests with pytest
         run: |
           uv run pytest tests/unittests
       - name: Doctests with pytest
         run: |
-          uv run pytest --doctest-modules my_dummy_library
+          uv run pytest --doctest-modules myexp_tracker
       - name: Integration tests with pytest
         run: |
           uv run pytest tests/integration

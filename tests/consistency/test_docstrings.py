@@ -1,6 +1,6 @@
 """Tests for checking the docstrings of functions and classes.
 
-Header info specific to ESP
+Header info specific to MyExpTracker
 """
 
 from tests.utils.check_docstrings import check_docstrings

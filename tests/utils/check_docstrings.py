@@ -1,7 +1,7 @@
 """This library contains functions that checks the docstrings
 
 
-Header info specific to ESP
+Header info specific to MyExpTracker
 """
 
 import os
@@ -39,7 +39,7 @@ def check_docstrings(base_folder: str = ".", check_folders: list = None, skip_fi
     Parameters
     ---------
     base_folder: path
-        The main folder of speechbrain.
+        The main folder of MyExpTracker.
     check_folders: list
         List of subfolders to check.
 

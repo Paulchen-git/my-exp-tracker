@@ -1,5 +1,5 @@
 ---
-name: ESP pre-commit
+name: MyExpTracker pre-commit
 
 on:  # yamllint disable-line rule:truthy
   push:

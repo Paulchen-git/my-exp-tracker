@@ -1,13 +1,13 @@
 """This is used to parametrise a few things w.r.t testing with
 pytest
 
-Header info specific to ESP
+Header info specific to MyExpTracker
 """
 
 import pytest
 
 
-# ESP only has CPU testing for now?
+# MyExpTracker only has CPU testing for now?
 def pytest_addoption(parser: pytest.Parser) -> None:
     """This functionis used to decorate automatically other functions
     with arguments that should be passed to all unit tests functions.

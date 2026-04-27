@@ -1,7 +1,7 @@
 """ExperimentTracker: logs run configs, metrics, and status to the tracking server.
 
 Usage:
-    from esp_experiments import ExperimentTracker
+    from myexp_tracker import ExperimentTracker
     tracker = ExperimentTracker(tracker_url="http://localhost:8500")
 
     run = tracker.log_run(config={"lr": 1e-3}, name="my_run", project_name="default")

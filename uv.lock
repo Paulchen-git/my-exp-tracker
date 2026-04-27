@@ -76,7 +76,7 @@ wheels = [
 ]
 
 [[package]]
-name = "esp-experiments"
+name = "MyExpTracker"
 version = "1.0.0"
 source = { editable = "." }
 
