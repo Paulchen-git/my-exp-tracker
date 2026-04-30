@@ -70,7 +70,7 @@ def run_dummy_experiment(cfg: DummyConfig, tracker: ExperimentTracker | None) ->
     status = "FAILED"
     try:
         for step in range(1, cfg.steps + 1):
-            time.sleep(0.1)  # simulate some work
+            # time.sleep(0.01)  # simulate some work
             x, y = make_batch(cfg)
 
             optimizer.zero_grad(set_to_none=True)
