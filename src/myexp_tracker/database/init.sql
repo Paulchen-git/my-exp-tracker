@@ -14,12 +14,12 @@ CREATE TABLE IF NOT EXISTS SWEEPS (
     description TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     config      JSONB,
-    status      TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED'))
+    status      TEXT NOT NULL CHECK (status IN ('PENDING', 'RUNNING', 'FINISHED', 'FAILED', 'CANCELED'))
 );
 
 CREATE TABLE IF NOT EXISTS RUNS (
     id         SERIAL PRIMARY KEY,
-    status     TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED')),
+    status     TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED', 'CANCELED')),
     start_time TIMESTAMPTZ NOT NULL,
     end_time   TIMESTAMPTZ,
     config     JSONB,
