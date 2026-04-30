@@ -29,8 +29,6 @@ class DummyConfig:
     steps: int = 1000
     lr: float = 1e-2
     seed: int = 7
-    project_name: str = None
-
 
 class DummyModel(nn.Module):
     def __init__(self, input_dim: int, hidden_dim: int, output_dim: int) -> None:
@@ -51,19 +49,18 @@ def make_batch(cfg: DummyConfig) -> tuple[torch.Tensor, torch.Tensor]:
     return x, y
 
 
-def run_dummy_experiment(cfg: DummyConfig) -> float:
+def run_dummy_experiment(cfg: DummyConfig, tracker: ExperimentTracker | None) -> float:
     torch.manual_seed(cfg.seed)
 
     model = DummyModel(cfg.input_dim, cfg.hidden_dim, cfg.output_dim)
     optimizer = torch.optim.SGD(model.parameters(), lr=cfg.lr)
     loss_fn = nn.MSELoss()
 
-    tracker = ExperimentTracker(TRACKER_URL)
     run_id = None
 
     if tracker is not None:
         try:
-            run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment", project_name=cfg.project_name)
+            run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment")
             run_id = run.get("id")
         except Exception:
             tracker = None
@@ -95,6 +92,14 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
                 except Exception:
                     pass
         status = "FINISHED"
+    except KeyboardInterrupt:
+        print("Experiment interrupted by user, marking as CANCELED.")
+        status = "CANCELED"
+        if tracker is not None and run_id is not None:
+            try:
+                tracker.finish_run(run_id=run_id, status=status)
+            except Exception:
+                pass
     finally:
         if tracker is not None and run_id is not None:
             try:
@@ -106,5 +111,7 @@ def run_dummy_experiment(cfg: DummyConfig) -> float:
 
 
 if __name__ == "__main__":
-    final_loss = run_dummy_experiment(DummyConfig(project_name="dev_project"))
+    tracker = ExperimentTracker(TRACKER_URL, project_name="dev_project")
+
+    final_loss = run_dummy_experiment(DummyConfig(), tracker)
     print(f"dummy_experiment_complete final_loss={final_loss:.6f}")
