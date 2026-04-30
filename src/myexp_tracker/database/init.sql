@@ -7,6 +7,16 @@ CREATE TABLE IF NOT EXISTS PROJECTS (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS SWEEPS (
+    id          TEXT PRIMARY KEY,
+    project_id  INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    description TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    config      JSONB,
+    status      TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED'))
+);
+
 CREATE TABLE IF NOT EXISTS RUNS (
     id         SERIAL PRIMARY KEY,
     status     TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED')),
@@ -14,7 +24,8 @@ CREATE TABLE IF NOT EXISTS RUNS (
     end_time   TIMESTAMPTZ,
     config     JSONB,
     name       TEXT NOT NULL,
-    project_id INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE RESTRICT
+    project_id INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE RESTRICT,
+    sweep_id   TEXT REFERENCES SWEEPS(id) ON DELETE SET NULL
 );
 
 -- No more id column — you'd never look up a metric by surrogate id anyway.
