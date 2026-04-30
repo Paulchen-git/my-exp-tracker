@@ -12,6 +12,7 @@ Usage:
 """
 
 import base64
+from dataclasses import dataclass
 import json
 import logging
 import pickle
@@ -20,13 +21,27 @@ import threading
 from typing import Any
 from urllib import error, request
 
+@dataclass
+class ExperimentTrackerConfig:
+    tracker_url: str = "http://localhost:8500"
+    project_name: str = "default"
+    sweep_name: str | None = None
 
 class ExperimentTracker:
-    def __init__(self, tracker_url: str) -> None:
+    def __init__(self, tracker_url: str, project_name: str = "default", sweep_name: str | None = None) -> None:
+        
         self.tracker_url = tracker_url
+        self.project_name = project_name
+        self.sweep_name = sweep_name
+        self.project_id = self._resolve_project_id()
+        self.sweep_id = self._resolve_sweep_id()
+
         self._queue: queue.Queue = queue.Queue()
         self._worker = threading.Thread(target=self._drain, daemon=True)
         self._worker.start()
+
+    def from_config(cls, config: ExperimentTrackerConfig) -> "ExperimentTracker":
+        return cls(config=config)
 
     def _drain(self) -> None:
         while True:
@@ -54,33 +69,50 @@ class ExperimentTracker:
         with request.urlopen(req) as response:
             return json.loads(response.read().decode("utf-8"))
 
-    def _resolve_project_id(self, project_name: str) -> int:
+    def _resolve_project_id(self) -> int:
         projects = self._get_json("projects")
         for project in projects:
-            if project.get("name") == project_name:
+            if project.get("name") == self.project_name:
                 return int(project["id"])
 
         try:
-            created = self._send_json("POST", "projects", {"name": project_name, "description": ""})
+            created = self._send_json("POST", "projects", {"name": self.project_name, "description": ""})
             return int(created["id"])
         except error.HTTPError:
             # Another process may have created the project concurrently.
             projects = self._get_json("projects")
             for project in projects:
-                if project.get("name") == project_name:
+                if project.get("name") == self.project_name:
                     return int(project["id"])
+            raise
+
+    def _resolve_sweep_id(self) -> int | None:
+        if self.sweep_name is None:
+            return None
+
+        sweeps = self._get_json("sweeps")
+        for sweep in sweeps:
+            if sweep.get("name") == self.sweep_name:
+                return int(sweep["id"])
+
+        try:
+            created = self._send_json("POST", "sweeps", {"name": self.sweep_name, "description": ""})
+            return int(created["id"])
+        except error.HTTPError:
+            # Another process may have created the sweep concurrently.
+            sweeps = self._get_json("sweeps")
+            for sweep in sweeps:
+                if sweep.get("name") == self.sweep_name:
+                    return int(sweep["id"])
             raise
 
     def log_run(
         self,
         config: dict[str, Any],
         name: str = "default_run_name",
-        project_id: int | None = None,
-        project_name: str = "default",
     ) -> dict[str, Any]:
         # Synchronous — caller needs the run_id before training starts.
-        resolved_project_id = int(project_id) if project_id is not None else self._resolve_project_id(project_name)
-        payload = {"name": name, "status": "RUNNING", "config": config, "project_id": resolved_project_id}
+        payload = {"name": name, "status": "RUNNING", "config": config, "project_id": self.project_id, "sweep_id": self.sweep_id}
         return self._send_json("POST", "runs", payload)
 
     def log_metrics(self, run_id: str, metric_name: str, metric_value: float, step: int | None = None) -> None:
