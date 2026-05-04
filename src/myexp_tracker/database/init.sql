@@ -17,6 +17,17 @@ CREATE TABLE IF NOT EXISTS SWEEPS (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS RUNS (
+    id         SERIAL PRIMARY KEY,
+    status     TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED', 'CANCELED')),
+    start_time TIMESTAMPTZ NOT NULL,
+    end_time   TIMESTAMPTZ,
+    config     JSONB,
+    name       TEXT NOT NULL,
+    project_id INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE RESTRICT,
+    sweep_id   INTEGER REFERENCES SWEEPS(id) ON DELETE SET NULL
+);
+
 CREATE TABLE IF NOT EXISTS SWEEP_JOBS (
     id         SERIAL PRIMARY KEY,
     sweep_id   INTEGER NOT NULL REFERENCES SWEEPS(id) ON DELETE CASCADE,
@@ -28,16 +39,6 @@ CREATE TABLE IF NOT EXISTS SWEEP_JOBS (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS RUNS (
-    id         SERIAL PRIMARY KEY,
-    status     TEXT NOT NULL CHECK (status IN ('RUNNING', 'FINISHED', 'FAILED', 'CANCELED')),
-    start_time TIMESTAMPTZ NOT NULL,
-    end_time   TIMESTAMPTZ,
-    config     JSONB,
-    name       TEXT NOT NULL,
-    project_id INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE RESTRICT,
-    sweep_id   INTEGER REFERENCES SWEEPS(id) ON DELETE SET NULL
-);
 
 -- No more id column — you'd never look up a metric by surrogate id anyway.
 -- Primary key must include timestamp for hypertable partitioning.
