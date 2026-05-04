@@ -3,7 +3,7 @@
 
 # Example sweep configuration
 
-program: ./docker/tests/train_mnist.py
+program: ./scripts/dummy_experiment.py
 method: grid
 metric:
   name: loss

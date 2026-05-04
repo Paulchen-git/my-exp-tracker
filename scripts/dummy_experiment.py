@@ -8,6 +8,7 @@ This script intentionally keeps everything small and fast while exercising:
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from dataclasses import dataclass
@@ -18,6 +19,9 @@ from torch import nn
 from myexp_tracker import ExperimentTracker
 
 TRACKER_URL = os.environ.get("TRACKER_URL", "http://localhost:8500")
+PROJECT_NAME = os.environ.get("PROJECT_NAME", "test_project")
+SWEEP_NAME = os.environ.get("SWEEP_NAME")
+RUN_ID_OUTPUT_FILE = os.environ.get("RUN_ID_OUTPUT_FILE")
 
 
 @dataclass
@@ -63,6 +67,9 @@ def run_dummy_experiment(cfg: DummyConfig, tracker: ExperimentTracker | None) ->
         try:
             run = tracker.log_run(config=cfg.__dict__, name="dummy_experiment")
             run_id = run.get("id")
+            if RUN_ID_OUTPUT_FILE and run_id is not None:
+                with open(RUN_ID_OUTPUT_FILE, "w", encoding="utf-8") as handle:
+                    handle.write(str(run_id))
         except Exception:
             tracker = None
 
@@ -112,7 +119,15 @@ def run_dummy_experiment(cfg: DummyConfig, tracker: ExperimentTracker | None) ->
 
 
 if __name__ == "__main__":
-    tracker = ExperimentTracker(TRACKER_URL, project_name="test_project")
+    cfg = DummyConfig()
+    config_json = os.environ.get("DUMMY_CONFIG_JSON")
+    if config_json:
+        parsed = json.loads(config_json)
+        for key, value in parsed.items():
+            if hasattr(cfg, key):
+                setattr(cfg, key, value)
 
-    final_loss = run_dummy_experiment(DummyConfig(), tracker)
+    tracker = ExperimentTracker(TRACKER_URL, project_name=PROJECT_NAME, sweep_name=SWEEP_NAME)
+
+    final_loss = run_dummy_experiment(cfg, tracker)
     print(f"dummy_experiment_complete final_loss={final_loss:.6f}")
