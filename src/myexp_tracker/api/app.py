@@ -1,123 +1,40 @@
-"""Minimal experiment tracker API."""
+"""Minimal experiment tracker API - Refactored for clean architecture.
+
+Architecture:
+- db/connection.py: Connection pool and transaction management
+- services/: Business logic (projects, runs, metrics, models)
+- validation/: Request payload validation
+- app.py: Flask routes ONLY (minimal orchestration)
+"""
 
 from __future__ import annotations
 
-import base64
-import binascii
-import os
-import threading
-from collections.abc import Generator
-from contextlib import contextmanager
-from datetime import datetime
+import logging
 
-import psycopg2  # type: ignore[import-not-found]
-import psycopg2.pool  # type: ignore[import-not-found]
 from flask import Flask, jsonify, request
 from flask.typing import ResponseReturnValue
-from psycopg2.extras import Json  # type: ignore[import-not-found]
+
+# Database layer
+from db.connection import get_connection
+
+# Service layer
+from services import metrics as metrics_service
+from services import models_service, projects, runs
+from services.models import format_timestamp
+
+# Validation layer
+from validation.metrics import ValidationError, validate_metric_payload, validate_model_payload
+from validation.projects import validate_create_project
+from validation.runs import validate_create_run, validate_finish_run
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
-_pool: psycopg2.pool.ThreadedConnectionPool | None = None
-_pool_lock = threading.Lock()
 
-
-def _get_pool() -> psycopg2.pool.ThreadedConnectionPool:
-    global _pool
-    if _pool is None:
-        with _pool_lock:
-            if _pool is None:
-                _pool = psycopg2.pool.ThreadedConnectionPool(
-                    1,
-                    10,
-                    host=os.getenv("POSTGRES_HOST", "myexp-tracker-db"),
-                    port=int(os.getenv("POSTGRES_PORT", "5432")),
-                    dbname=os.getenv("POSTGRES_DB", "myexp_tracker_db"),
-                    user=os.getenv("POSTGRES_USER", "postgres"),
-                    # dev-only default; set POSTGRES_PASSWORD in production
-                    password=os.getenv("POSTGRES_PASSWORD", "password"),
-                )
-    return _pool
-
-
-@contextmanager
-def get_connection() -> Generator:
-    pool = _get_pool()
-    conn = pool.getconn()
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        pool.putconn(conn)
-
-
-def _format_ts(value: datetime | object) -> str | object:
-    if isinstance(value, datetime):
-        return value.isoformat(sep=" ", timespec="seconds")
-    return value
-
-
-# ─── Project CRUD Endpoints ─────────────────────────────
-
-
-@app.post("/projects")
-def create_project() -> ResponseReturnValue:
-    payload = request.get_json(silent=True) or {}
-    name = payload.get("name")
-    description = payload.get("description", "")
-    if not name:
-        return jsonify({"error": "Project name is required"}), 400
-    try:
-        with get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO PROJECTS(name, description)
-                    VALUES (%s, %s)
-                    RETURNING id, name, description, created_at
-                    """,
-                    (name, description),
-                )
-                row = cur.fetchone()
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
-    return jsonify(
-        {
-            "id": row[0],
-            "name": row[1],
-            "description": row[2],
-            "created_at": _format_ts(row[3]),
-        }
-    )
-
-
-@app.get("/projects")
-def list_projects() -> ResponseReturnValue:
-    try:
-        with get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT id, name, description, created_at FROM PROJECTS ORDER BY created_at DESC")
-                rows = cur.fetchall()
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
-    return jsonify([{"id": r[0], "name": r[1], "description": r[2], "created_at": _format_ts(r[3])} for r in rows])
-
-
-@app.delete("/projects/<int:project_id>")
-def delete_project(project_id: int) -> ResponseReturnValue:
-    try:
-        with get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute("DELETE FROM PROJECTS WHERE id = %s RETURNING id", (project_id,))
-                row = cur.fetchone()
-                if not row:
-                    return jsonify({"error": "Project not found"}), 404
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
-    return jsonify({"id": row[0], "deleted": True})
+# ─── Health & Status ─────────────────────────────────────
 
 
 @app.get("/health")
@@ -133,244 +50,292 @@ def health() -> ResponseReturnValue:
                 cur.execute("SELECT 1")
                 _ = cur.fetchone()
     except Exception as exc:  # pragma: no cover
+        logger.error(f"Health check failed: {exc}")
         return jsonify({"status": "error", "error": str(exc)}), 500
 
     return jsonify({"status": "ok"})
 
 
-@app.post("/runs")
-def create_run() -> ResponseReturnValue:
-    """Create a run record.
+# ─── Project Endpoints ─────────────────────────────────
+
+
+@app.post("/projects")
+def create_project() -> ResponseReturnValue:
+    """Create a new project.
+
+    Request JSON:
+        name (str): Project name (required, unique).
+        description (str): Project description (optional).
 
     Returns:
-        JSON payload containing the created run fields.
+        201 Created with project details, or 400/500 on error.
     """
     payload = request.get_json(silent=True) or {}
-    name = payload.get("name", "unnamed-run")
-    status = payload.get("status", "RUNNING")
-    config = payload.get("config", {})
-    project_id_raw = payload.get("project_id")
 
     try:
-        project_id = int(project_id_raw)
-    except (TypeError, ValueError):
-        return jsonify({"error": "project_id is required and must be an integer"}), 400
+        name, description = validate_create_project(payload)
+        result = projects.create_project(name, description)
+        return jsonify(result), 201
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"Failed to create project: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.get("/projects")
+def list_projects() -> ResponseReturnValue:
+    """List all projects.
+
+    Returns:
+        200 OK with list of projects.
+    """
+    try:
+        result = projects.list_projects()
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Failed to list projects: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.delete("/projects/<int:project_id>")
+def delete_project(project_id: int) -> ResponseReturnValue:
+    """Delete a project.
+
+    Args:
+        project_id: Project ID (path parameter).
+
+    Returns:
+        200 OK with deleted status, 404 if not found, or 500 on error.
+    """
+    try:
+        if not projects.delete_project(project_id):
+            return jsonify({"error": "Project not found"}), 404
+        return jsonify({"id": project_id, "deleted": True})
+    except Exception as e:
+        logger.error(f"Failed to delete project {project_id}: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+# ─── Run Endpoints ─────────────────────────────────────
+
+
+@app.post("/runs")
+def create_run() -> ResponseReturnValue:
+    """Create a new run.
+
+    Request JSON:
+        project_id (int): Parent project ID (required).
+        name (str): Run name (optional, default "unnamed-run").
+        status (str): Initial status (optional, default "RUNNING").
+        config (dict): Run configuration (optional).
+
+    Returns:
+        201 Created with run details, or 400/500 on error.
+    """
+    payload = request.get_json(silent=True) or {}
 
     try:
-        with get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM PROJECTS WHERE id = %s", (project_id,))
-                if cur.fetchone() is None:
-                    return jsonify({"error": f"project_id {project_id} does not exist"}), 400
+        name, status, config, project_id = validate_create_run(payload)
+        result = runs.create_run(project_id, name, status, config)
+        return jsonify(result), 201
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"Failed to create run: {e}")
+        return jsonify({"error": str(e)}), 500
 
-                cur.execute(
-                    """
-                    INSERT INTO RUNS(status, start_time, end_time, config, name, project_id)
-                    VALUES (%s, NOW(), NULL, %s, %s, %s)
-                    RETURNING id, status, start_time, end_time, config, name, project_id
-                    """,
-                    (status, Json(config), name, project_id),
-                )
-                row = cur.fetchone()
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
 
-    return jsonify(
-        {
-            "id": row[0],
-            "status": row[1],
-            "start_time": _format_ts(row[2]),
-            "end_time": _format_ts(row[3]) if row[3] else None,
-            "config": row[4],
-            "name": row[5],
-            "project_id": row[6],
-        }
-    )
+@app.get("/runs")
+def list_runs() -> ResponseReturnValue:
+    """List runs, optionally filtered by project.
+
+    Query parameters:
+        project_id (int): Optional project ID to filter by.
+
+    Returns:
+        200 OK with list of runs.
+    """
+    try:
+        project_id_str = request.args.get("project_id")
+        project_id = int(project_id_str) if project_id_str else None
+        result = runs.list_runs(project_id)
+        return jsonify(result)
+    except ValueError:
+        return jsonify({"error": "project_id must be an integer"}), 400
+    except Exception as e:
+        logger.error(f"Failed to list runs: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.get("/runs/<int:run_id>")
+def get_run(run_id: int) -> ResponseReturnValue:
+    """Get a specific run.
+
+    Args:
+        run_id: Run ID (path parameter).
+
+    Returns:
+        200 OK with run details, or 404 if not found.
+    """
+    try:
+        result = runs.get_run(run_id)
+        if result is None:
+            return jsonify({"error": "Run not found"}), 404
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Failed to get run {run_id}: {e}")
+        return jsonify({"error": str(e)}), 500
 
 
 @app.patch("/runs/<int:run_id>/finish")
 def finish_run(run_id: int) -> ResponseReturnValue:
-    """Finish a run and set end_time.
+    """Finish a run and set its final status.
+
+    Enforces business invariant: Can only finish a RUNNING run.
+
+    Request JSON:
+        status (str): Final status (FINISHED, FAILED, or CANCELED).
 
     Returns:
-        JSON payload for the updated run, or 404 if not found.
+        200 OK with updated run, 400 on invalid transition, 404 if not found, 500 on error.
     """
     payload = request.get_json(silent=True) or {}
-    status = payload.get("status", "FINISHED")
 
     try:
-        with get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    UPDATE RUNS
-                    SET status = %s, end_time = NOW()
-                    WHERE id = %s
-                    RETURNING id, status, start_time, end_time, config, name
-                    """,
-                    (status, run_id),
-                )
-                row = cur.fetchone()
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+        final_status = validate_finish_run(payload)
+        result = runs.finish_run(run_id, final_status)
+        return jsonify(result)
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except ValueError as e:
+        # Business logic error (invalid transition, not found, etc.)
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"Failed to finish run {run_id}: {e}")
+        return jsonify({"error": str(e)}), 500
 
-    if row is None:
-        return jsonify({"error": "run not found"}), 404
 
-    return jsonify(
-        {
-            "id": row[0],
-            "status": row[1],
-            "start_time": _format_ts(row[2]),
-            "end_time": _format_ts(row[3]) if row[3] else None,
-            "config": row[4],
-            "name": row[5],
-        }
-    )
+# ─── Metric Endpoints ─────────────────────────────────
 
 
 @app.post("/metrics")
 def log_metric() -> ResponseReturnValue:
+    """Log a metric value for a run.
+
+    Request JSON:
+        run_id (int): Run ID (required).
+        metric_name (str): Metric name (required).
+        step (int): Training step (optional, default 0).
+        value (float): Metric value (required).
+
+    Returns:
+        201 Created with metric details, or 400/500 on error.
+    """
     payload = request.get_json(silent=True) or {}
+
     try:
-        run_id = int(payload["run_id"])
-        metric_name = payload["metric_name"]
-        step = int(payload.get("step", 0))
-        value = float(payload["value"])
-    except (KeyError, TypeError, ValueError) as exc:
-        return jsonify({"error": f"invalid metric payload: {exc}"}), 400
+        run_id, metric_name, step, value = validate_metric_payload(payload)
+        result = metrics_service.log_metric(run_id, metric_name, step, value)
+        return jsonify(result), 201
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"Failed to log metric for run {payload.get('run_id')}: {e}")
+        return jsonify({"error": str(e)}), 500
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO METRICS(run_id, metric_name, step, value, timestamp)
-                VALUES (%s, %s, %s, %s, NOW())
-                RETURNING run_id, metric_name, step, value, timestamp
-                """,
-                (run_id, metric_name, step, value),
-            )
-            row = cur.fetchone()
 
-    return jsonify(
-        {
-            # "id" removed — no longer exists in the TimescaleDB schema
-            "run_id": row[0],
-            "metric_name": row[1],
-            "step": row[2],
-            "value": row[3],
-            "timestamp": _format_ts(row[4]),
-        }
-    )
+@app.get("/metrics/<int:run_id>")
+def get_metrics(run_id: int) -> ResponseReturnValue:
+    """List metrics for a run.
+
+    Args:
+        run_id: Run ID (path parameter).
+
+    Query parameters:
+        metric_name (str): Optional metric name filter.
+
+    Returns:
+        200 OK with list of metrics.
+    """
+    try:
+        metric_name = request.args.get("metric_name")
+        result = metrics_service.list_metrics(run_id, metric_name)
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Failed to get metrics for run {run_id}: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+# ─── Model Endpoints ─────────────────────────────────
 
 
 @app.post("/models")
 def save_model() -> ResponseReturnValue:
-    """Persist a fitted model artifact for a run.
+    """Save a model artifact for a run.
+
+    Request JSON:
+        run_id (int): Run ID (required).
+        model_type (str): Model type/framework (optional, default "unknown").
+        artifact (str): Base64-encoded model bytes (required).
 
     Returns:
-        JSON payload containing the stored model artifact metadata.
+        201 Created with model details, or 400/500 on error.
     """
     payload = request.get_json(silent=True) or {}
+
     try:
-        run_id = int(payload["run_id"])
-        model_type = payload.get("model_type", "unknown")
-        artifact_b64 = payload["artifact"]
-        artifact = base64.b64decode(artifact_b64, validate=True)
-    except (KeyError, TypeError, ValueError, binascii.Error) as exc:
-        return jsonify({"error": f"invalid model payload: {exc}"}), 400
-
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO MODELS(run_id, model_type, artifact, timestamp)
-                VALUES (%s, %s, %s, NOW())
-                ON CONFLICT (run_id)
-                DO UPDATE SET model_type = EXCLUDED.model_type,
-                              artifact = EXCLUDED.artifact,
-                              timestamp = NOW()
-                RETURNING id, run_id, model_type, artifact, timestamp
-                """,
-                (run_id, model_type, psycopg2.Binary(artifact)),
-            )
-            row = cur.fetchone()
-
-    return jsonify(
-        {
-            "id": row[0],
-            "run_id": row[1],
-            "model_type": row[2],
-            "artifact": base64.b64encode(bytes(row[3])).decode("utf-8"),
-            "timestamp": _format_ts(row[4]),
-        }
-    )
-
-
-@app.get("/models/latest")
-def get_latest_model() -> ResponseReturnValue:
-    """Fetch the latest saved model artifact.
-
-    Returns:
-        JSON payload for the latest model, or 404 if no model exists.
-    """
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, run_id, model_type, artifact, timestamp
-                FROM MODELS
-                ORDER BY timestamp DESC, id DESC
-                LIMIT 1
-                """
-            )
-            row = cur.fetchone()
-
-    if row is None:
-        return jsonify({"error": "model not found"}), 404
-
-    return jsonify(
-        {
-            "id": row[0],
-            "run_id": row[1],
-            "model_type": row[2],
-            "artifact": base64.b64encode(bytes(row[3])).decode("utf-8"),
-            "timestamp": _format_ts(row[4]),
-        }
-    )
+        run_id, model_type, artifact = validate_model_payload(payload)
+        result = models_service.save_model(run_id, model_type, artifact)
+        return jsonify(result), 201
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"Failed to save model for run {payload.get('run_id')}: {e}")
+        return jsonify({"error": str(e)}), 500
 
 
 @app.get("/models/<int:run_id>")
 def get_model(run_id: int) -> ResponseReturnValue:
-    """Fetch a saved model artifact for a specific run.
+    """Get a model artifact for a specific run.
+
+    Args:
+        run_id: Run ID (path parameter).
 
     Returns:
-        JSON payload for the model associated with the run, or 404.
+        200 OK with model details, or 404 if not found.
     """
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, run_id, model_type, artifact, timestamp
-                FROM MODELS
-                WHERE run_id = %s
-                """,
-                (run_id,),
-            )
-            row = cur.fetchone()
+    try:
+        result = models_service.get_model(run_id)
+        if result is None:
+            return jsonify({"error": "Model not found"}), 404
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Failed to get model for run {run_id}: {e}")
+        return jsonify({"error": str(e)}), 500
 
-    if row is None:
-        return jsonify({"error": "model not found"}), 404
 
-    return jsonify(
-        {
-            "id": row[0],
-            "run_id": row[1],
-            "model_type": row[2],
-            "artifact": base64.b64encode(bytes(row[3])).decode("utf-8"),
-            "timestamp": _format_ts(row[4]),
-        }
-    )
+@app.get("/models/latest")
+def get_latest_model() -> ResponseReturnValue:
+    """Get the latest saved model across all runs.
+
+    Returns:
+        200 OK with model details, or 404 if no model exists.
+    """
+    try:
+        result = models_service.get_latest_model()
+        if result is None:
+            return jsonify({"error": "Model not found"}), 404
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"Failed to get latest model: {e}")
+        return jsonify({"error": str(e)}), 500
 
 
 if __name__ == "__main__":
