@@ -70,7 +70,7 @@ def run_dummy_experiment(cfg: DummyConfig, tracker: ExperimentTracker | None) ->
     status = "FAILED"
     try:
         for step in range(1, cfg.steps + 1):
-            # time.sleep(0.01)  # simulate some work
+            time.sleep(0.1)  # simulate some work
             x, y = make_batch(cfg)
 
             optimizer.zero_grad(set_to_none=True)
@@ -111,7 +111,7 @@ def run_dummy_experiment(cfg: DummyConfig, tracker: ExperimentTracker | None) ->
 
 
 if __name__ == "__main__":
-    tracker = ExperimentTracker(TRACKER_URL, project_name="dev_project")
+    tracker = ExperimentTracker(TRACKER_URL, project_name="test_project")
 
     final_loss = run_dummy_experiment(DummyConfig(), tracker)
     print(f"dummy_experiment_complete final_loss={final_loss:.6f}")

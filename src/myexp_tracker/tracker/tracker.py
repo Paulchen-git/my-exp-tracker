@@ -40,8 +40,9 @@ class ExperimentTracker:
         self._worker = threading.Thread(target=self._drain, daemon=True)
         self._worker.start()
 
+    @classmethod
     def from_config(cls, config: ExperimentTrackerConfig) -> "ExperimentTracker":
-        return cls(config=config)
+        return cls(tracker_url=config.tracker_url, project_name=config.project_name, sweep_name=config.sweep_name)
 
     def _drain(self) -> None:
         while True:
