@@ -48,8 +48,8 @@ def create_run(
     # Validate status against allowed statuses
     if status not in RunStatus.ALL:
         logger.error(
-            "create_run: invalid status",
-            extra={"project_id": project_id, "run_name": name, "status": status},
+            "create_run",
+            extra={"project_id": project_id, "run_name": name, "status": status, "error": "invalid_status"},
         )
         raise InvalidStateTransitionError(f"Invalid status: {status}")
 
@@ -78,15 +78,15 @@ def create_run(
 
     if row is None:
         logger.error(
-            "create_run: database insert failed",
-            extra={"project_id": project_id, "run_name": name, "status": status},
+            "create_run",
+            extra={"project_id": project_id, "run_name": name, "status": status, "error": "db_insert_failed"},
         )
         raise RuntimeError("Failed to create run")
 
     result = format_run(row)
     logger.info(
-        "create_run: success",
-        extra={"run_id": result["id"], "project_id": project_id, "run_name": name},
+        "create_run",
+        extra={"run_id": result["id"], "project_id": project_id, "run_name": name, "status": status},
     )
     return result
 
@@ -167,88 +167,103 @@ def finish_run(run_id: int, final_status: str) -> dict:
     # Validate requested final status
     if final_status not in {RunStatus.FINISHED, RunStatus.FAILED, RunStatus.CANCELED}:
         logger.error(
-            "finish_run: invalid final status",
-            extra={"run_id": run_id, "final_status": final_status},
+            "finish_run",
+            extra={"run_id": run_id, "target_status": final_status, "error": "invalid_final_status"},
         )
         raise InvalidStateTransitionError(f"Invalid final status: {final_status}")
 
-    # Atomic transaction with row locking: fetch, validate, update
+    # Invariants:
+    # - A run starts in RUNNING state
+    # - A run may only transition RUNNING -> (FINISHED | FAILED | CANCELED)
+    # - finish_run is idempotent: calling it again with the same terminal
+    #   status should be a no-op and return the current run state
+
+    # Use a single atomic UPDATE to transition RUNNING -> final_status.
+    # This prevents separate SELECT+UPDATE races under high concurrency.
     with get_connection() as conn:
         with conn.cursor() as cur:
-            # Fetch current run with row lock to prevent concurrent updates
-            # FOR UPDATE ensures exclusive lock on this row until transaction commits
-            cur.execute(
-                "SELECT status FROM RUNS WHERE id = %s FOR UPDATE",
-                (run_id,),
-            )
-            current_row = cur.fetchone()
-            
-            if current_row is None:
-                logger.warning(
-                    "finish_run: run not found",
-                    extra={"run_id": run_id, "final_status": final_status},
+            try:
+                cur.execute(
+                    """
+                    UPDATE RUNS
+                    SET status = %s, end_time = NOW()
+                    WHERE id = %s AND status = %s
+                    RETURNING id, status, start_time, end_time, config, name, project_id, sweep_id
+                    """,
+                    (final_status, run_id, RunStatus.RUNNING),
                 )
-                raise NotFoundError(f"Run {run_id} not found")
+                row = cur.fetchone()
 
-            current_status = current_row[0]
+                if row is not None:
+                    # Successfully transitioned from RUNNING -> final_status
+                    result = format_run(row)
+                    logger.info(
+                        "finish_run",
+                        extra={"run_id": run_id, "previous_status": RunStatus.RUNNING, "final_status": final_status},
+                    )
+                    return result
 
-            # Validate status is recognized
-            if current_status not in RunStatus.ALL:
+                # No row returned: either run doesn't exist, or it's not in RUNNING.
+                # Check current status within the same transaction to decide.
+                cur.execute(
+                    "SELECT status, id, start_time, end_time, config, name, project_id, sweep_id FROM RUNS WHERE id = %s",
+                    (run_id,),
+                )
+                existing = cur.fetchone()
+
+                if existing is None:
+                    logger.warning(
+                        "finish_run",
+                        extra={"run_id": run_id, "target_status": final_status, "error": "not_found"},
+                    )
+                    raise NotFoundError(f"Run {run_id} not found")
+
+                current_status = existing[0]
+
+                # If the run is already in the requested terminal state, treat as idempotent.
+                if current_status == final_status:
+                    # Re-order row to match format_run expected ordering:
+                    # (id, status, start_time, end_time, config, name, project_id, sweep_id)
+                    reordered = (
+                        existing[1],
+                        existing[0],
+                        existing[2],
+                        existing[3],
+                        existing[4],
+                        existing[5],
+                        existing[6],
+                        existing[7],
+                    )
+                    result = format_run(reordered)
+                    logger.info(
+                        "finish_run:idempotent",
+                        extra={"run_id": run_id, "current_status": current_status, "target_status": final_status},
+                    )
+                    return result
+
+                # If the run is in a different terminal state, this is an invalid transition.
+                if current_status in RunStatus.TERMINAL:
+                    logger.warning(
+                        "finish_run:invalid_transition",
+                        extra={"run_id": run_id, "current_status": current_status, "target_status": final_status},
+                    )
+                    raise InvalidStateTransitionError(
+                        f"Cannot transition run from {current_status} to {final_status}"
+                    )
+
+                # Otherwise, this is an unexpected state (e.g., unknown status) — treat as error.
                 logger.error(
-                    "finish_run: invalid current status in database",
-                    extra={
-                        "run_id": run_id,
-                        "current_status": current_status,
-                        "final_status": final_status,
-                    },
+                    "finish_run:unexpected_state",
+                    extra={"run_id": run_id, "current_status": current_status, "target_status": final_status},
                 )
                 raise InvalidStateTransitionError(f"Invalid current status: {current_status}")
 
-            # Validate state transition is allowed
-            allowed_transitions = RUN_STATUS_TRANSITIONS.get(current_status, set())
-            if final_status not in allowed_transitions:
-                logger.warning(
-                    "finish_run: invalid state transition",
-                    extra={
-                        "run_id": run_id,
-                        "current_status": current_status,
-                        "final_status": final_status,
-                        "allowed": sorted(allowed_transitions),
-                    },
+            except Exception:
+                logger.exception(
+                    "finish_run:failed",
+                    extra={"run_id": run_id, "target_status": final_status},
                 )
-                raise InvalidStateTransitionError(
-                    f"Cannot transition run from {current_status} to {final_status}"
-                )
-
-            # Update run within same transaction (atomic)
-            cur.execute(
-                """
-                UPDATE RUNS
-                SET status = %s, end_time = NOW()
-                WHERE id = %s
-                RETURNING id, status, start_time, end_time, config, name, project_id, sweep_id
-                """,
-                (final_status, run_id),
-            )
-            row = cur.fetchone()
-
-    if row is None:
-        logger.error(
-            "finish_run: database update failed",
-            extra={"run_id": run_id, "final_status": final_status},
-        )
-        raise RuntimeError("Failed to update run")
-
-    result = format_run(row)
-    logger.info(
-        "finish_run: success",
-        extra={
-            "run_id": run_id,
-            "previous_status": current_status,
-            "final_status": final_status,
-        },
-    )
-    return result
+                raise
 
 
 def run_exists(run_id: int) -> bool:
