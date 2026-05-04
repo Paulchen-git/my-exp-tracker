@@ -10,8 +10,9 @@ from __future__ import annotations
 import logging
 
 from db.connection import get_connection
+
 from services.constants import ALLOW_METRICS_AFTER_RUN_COMPLETION, RunStatus
-from services.errors import ConstraintViolationError, NotFoundError, ConflictError
+from services.errors import ConflictError, ConstraintViolationError, NotFoundError
 from services.models import format_metric
 
 logger = logging.getLogger(__name__)

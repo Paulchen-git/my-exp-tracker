@@ -12,18 +12,18 @@ from __future__ import annotations
 
 import logging
 
+from db.connection import get_connection
 from psycopg2.extras import Json  # type: ignore[import-not-found]
 
-from db.connection import get_connection
-from services.constants import RUN_STATUS_TRANSITIONS, RunStatus
+from services.constants import RunStatus
 from services.errors import InvalidStateTransitionError, NotFoundError
-from services.models import Run, format_run
+from services.models import format_run
 
 logger = logging.getLogger(__name__)
 
 
 def create_run(
-    project_id: int, name: str, status: str, config: dict
+    project_id: int, name: str, status: str, config: dict, sweep_id: int | None = None
 ) -> dict:
     """Create a new run record.
 
@@ -37,6 +37,7 @@ def create_run(
         name: Run name.
         status: Initial status (typically RUNNING).
         config: Run configuration as dict.
+        sweep_id: Optional sweep identifier.
 
     Returns:
         Run response dict.
@@ -65,14 +66,24 @@ def create_run(
                 )
                 raise NotFoundError(f"Project {project_id} does not exist")
 
+            if sweep_id is not None:
+                cur.execute(
+                    "SELECT 1 FROM SWEEPS WHERE id = %s AND project_id = %s",
+                    (sweep_id, project_id),
+                )
+                if cur.fetchone() is None:
+                    raise NotFoundError(
+                        f"Sweep {sweep_id} does not exist for project {project_id}"
+                    )
+
             # Create run within same transaction
             cur.execute(
                 """
                 INSERT INTO RUNS(status, start_time, end_time, config, name, project_id, sweep_id)
-                VALUES (%s, NOW(), NULL, %s, %s, %s, NULL)
+                VALUES (%s, NOW(), NULL, %s, %s, %s, %s)
                 RETURNING id, status, start_time, end_time, config, name, project_id, sweep_id
                 """,
-                (status, Json(config), name, project_id),
+                (status, Json(config), name, project_id, sweep_id),
             )
             row = cur.fetchone()
 
@@ -206,7 +217,10 @@ def finish_run(run_id: int, final_status: str) -> dict:
                 # No row returned: either run doesn't exist, or it's not in RUNNING.
                 # Check current status within the same transaction to decide.
                 cur.execute(
-                    "SELECT status, id, start_time, end_time, config, name, project_id, sweep_id FROM RUNS WHERE id = %s",
+                    (
+                        "SELECT status, id, start_time, end_time, config, name, project_id, sweep_id "
+                        "FROM RUNS WHERE id = %s"
+                    ),
                     (run_id,),
                 )
                 existing = cur.fetchone()

@@ -5,14 +5,14 @@ from __future__ import annotations
 from .projects import ValidationError
 
 
-def validate_create_run(payload: dict) -> tuple[str, str, dict, int]:
+def validate_create_run(payload: dict) -> tuple[str, str, dict, int, int | None]:
     """Validate create run request.
 
     Args:
         payload: JSON request body.
 
     Returns:
-        (name, status, config, project_id) tuple.
+        (name, status, config, project_id, sweep_id) tuple.
 
     Raises:
         ValidationError: If payload is invalid.
@@ -42,12 +42,23 @@ def validate_create_run(payload: dict) -> tuple[str, str, dict, int]:
     try:
         project_id = int(project_id_raw)
     except (TypeError, ValueError):
-        raise ValidationError("project_id must be an integer")
+        raise ValidationError("project_id must be an integer") from None
 
     if project_id <= 0:
         raise ValidationError("project_id must be a positive integer")
 
-    return name, status, config, project_id
+    sweep_id_raw = payload.get("sweep_id")
+    sweep_id = None
+    if sweep_id_raw is not None:
+        try:
+            sweep_id = int(sweep_id_raw)
+        except (TypeError, ValueError):
+            raise ValidationError("sweep_id must be an integer") from None
+
+        if sweep_id <= 0:
+            raise ValidationError("sweep_id must be a positive integer")
+
+    return name, status, config, project_id, sweep_id
 
 
 def validate_finish_run(payload: dict) -> str:
