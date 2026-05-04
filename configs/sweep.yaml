@@ -1,0 +1,15 @@
+# Sweep configuration file for my-exp-tracker
+# This file defines the configuration for running sweeps with my-exp-tracker.
+
+# Example sweep configuration
+
+program: ./docker/tests/train_mnist.py
+method: grid
+metric:
+  name: loss
+  goal: minimize
+parameters:
+  lr:
+    values: [0.01, 0.001]
+  batch_size:
+    values: [32, 64]

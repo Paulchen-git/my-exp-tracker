@@ -10,9 +10,9 @@ from __future__ import annotations
 import logging
 
 import psycopg2  # type: ignore[import-not-found]
-
 from db.connection import get_connection
-from services.errors import ConflictError, NotFoundError
+
+from services.errors import ConflictError
 from services.models import format_project
 
 logger = logging.getLogger(__name__)

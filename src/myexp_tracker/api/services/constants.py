@@ -33,6 +33,66 @@ class RunStatus:
     """Set of terminal statuses (no further transitions allowed)."""
 
 
+# ─── Sweep Status Constants ──────────────────────────────
+
+
+class SweepStatus:
+    """Valid sweep statuses in the hyperparameter sweep lifecycle."""
+
+    CREATED = "CREATED"
+    """Sweep has been created and jobs have been generated."""
+
+    RUNNING = "RUNNING"
+    """Sweep is actively dispatching jobs."""
+
+    PAUSED = "PAUSED"
+    """Sweep is temporarily paused and will not assign new jobs."""
+
+    COMPLETED = "COMPLETED"
+    """All jobs have finished successfully or failed permanently."""
+
+    CANCELED = "CANCELED"
+    """Sweep has been manually canceled."""
+
+    ALL = {CREATED, RUNNING, PAUSED, COMPLETED, CANCELED}
+    """Set of all valid sweep statuses."""
+
+    TERMINAL = {COMPLETED, CANCELED}
+    """Set of terminal sweep statuses."""
+
+
+# ─── Sweep Job Status Constants ───────────────────────────
+
+
+class SweepJobStatus:
+    """Valid sweep job statuses."""
+
+    PENDING = "PENDING"
+    """Job has not yet been assigned to a worker."""
+
+    ASSIGNED = "ASSIGNED"
+    """Job has been assigned to a worker but has not started running yet."""
+
+    RUNNING = "RUNNING"
+    """Job is currently executing."""
+
+    COMPLETED = "COMPLETED"
+    """Job completed successfully."""
+
+    FAILED = "FAILED"
+    """Job ended in failure."""
+
+    ALL = {PENDING, ASSIGNED, RUNNING, COMPLETED, FAILED}
+    """Set of all valid sweep job statuses."""
+
+    TERMINAL = {COMPLETED, FAILED}
+    """Set of terminal job statuses."""
+
+
+SUPPORTED_SWEEP_METHODS = {"grid"}
+"""Sweep methods currently supported by the API."""
+
+
 # ─── Valid State Transitions ──────────────────────────────
 
 

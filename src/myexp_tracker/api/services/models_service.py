@@ -11,8 +11,8 @@ import base64
 import logging
 
 import psycopg2  # type: ignore[import-not-found]
-
 from db.connection import get_connection
+
 from services.errors import NotFoundError
 from services.models import format_model
 

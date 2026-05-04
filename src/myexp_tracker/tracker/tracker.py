@@ -12,14 +12,15 @@ Usage:
 """
 
 import base64
-from dataclasses import dataclass
 import json
 import logging
 import pickle
 import queue
 import threading
+from dataclasses import dataclass
 from typing import Any
 from urllib import error, request
+
 
 @dataclass
 class ExperimentTrackerConfig:
@@ -27,9 +28,10 @@ class ExperimentTrackerConfig:
     project_name: str = "default"
     sweep_name: str | None = None
 
+
 class ExperimentTracker:
     def __init__(self, tracker_url: str, project_name: str = "default", sweep_name: str | None = None) -> None:
-        
+
         self.tracker_url = tracker_url
         self.project_name = project_name
         self.sweep_name = sweep_name
@@ -91,17 +93,26 @@ class ExperimentTracker:
         if self.sweep_name is None:
             return None
 
-        sweeps = self._get_json("sweeps")
+        sweeps = self._get_json(f"sweeps?project_id={self.project_id}")
         for sweep in sweeps:
             if sweep.get("name") == self.sweep_name:
                 return int(sweep["id"])
 
         try:
-            created = self._send_json("POST", "sweeps", {"name": self.sweep_name, "description": ""})
+            created = self._send_json(
+                "POST",
+                "sweeps",
+                {
+                    "name": self.sweep_name,
+                    "project_id": self.project_id,
+                    "method": "grid",
+                    "config": {},
+                },
+            )
             return int(created["id"])
         except error.HTTPError:
             # Another process may have created the sweep concurrently.
-            sweeps = self._get_json("sweeps")
+            sweeps = self._get_json(f"sweeps?project_id={self.project_id}")
             for sweep in sweeps:
                 if sweep.get("name") == self.sweep_name:
                     return int(sweep["id"])
@@ -113,7 +124,13 @@ class ExperimentTracker:
         name: str = "default_run_name",
     ) -> dict[str, Any]:
         # Synchronous — caller needs the run_id before training starts.
-        payload = {"name": name, "status": "RUNNING", "config": config, "project_id": self.project_id, "sweep_id": self.sweep_id}
+        payload = {
+            "name": name,
+            "status": "RUNNING",
+            "config": config,
+            "project_id": self.project_id,
+            "sweep_id": self.sweep_id,
+        }
         return self._send_json("POST", "runs", payload)
 
     def log_metrics(self, run_id: str, metric_name: str, metric_value: float, step: int | None = None) -> None:

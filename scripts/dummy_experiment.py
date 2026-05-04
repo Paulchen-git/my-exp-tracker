@@ -30,6 +30,7 @@ class DummyConfig:
     lr: float = 1e-2
     seed: int = 7
 
+
 class DummyModel(nn.Module):
     def __init__(self, input_dim: int, hidden_dim: int, output_dim: int) -> None:
         super().__init__()

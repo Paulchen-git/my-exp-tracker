@@ -28,7 +28,7 @@ class Run:
     config: dict[str, Any]
     name: str
     project_id: int
-    sweep_id: str | None = None
+    sweep_id: int | None = None
 
     # Allowed run statuses
     ALLOWED_STATUSES = {"RUNNING", "FINISHED", "FAILED", "CANCELED"}
@@ -79,6 +79,33 @@ class Model:
     timestamp: datetime
 
 
+@dataclass
+class Sweep:
+    """Sweep domain model."""
+
+    id: int
+    name: str
+    config: dict[str, Any]
+    method: str
+    status: str
+    project_id: int
+    created_at: datetime
+
+
+@dataclass
+class SweepJob:
+    """Sweep job domain model."""
+
+    id: int
+    sweep_id: int
+    config: dict[str, Any]
+    status: str
+    assigned_at: datetime | None
+    run_id: int | None
+    worker_id: str | None
+    created_at: datetime
+
+
 def format_timestamp(value: datetime | object) -> str | object:
     """Format a datetime to ISO format string for JSON responses.
 
@@ -117,6 +144,33 @@ def format_run(row: tuple) -> dict:
         "name": row[5],
         "project_id": row[6],
         "sweep_id": row[7] if len(row) > 7 else None,
+    }
+
+
+def format_sweep(row: tuple) -> dict:
+    """Convert sweep database row to response dict."""
+    return {
+        "id": row[0],
+        "name": row[1],
+        "config": row[2],
+        "method": row[3],
+        "status": row[4],
+        "project_id": row[5],
+        "created_at": format_timestamp(row[6]),
+    }
+
+
+def format_sweep_job(row: tuple) -> dict:
+    """Convert sweep job database row to response dict."""
+    return {
+        "id": row[0],
+        "sweep_id": row[1],
+        "config": row[2],
+        "status": row[3],
+        "assigned_at": format_timestamp(row[4]) if row[4] else None,
+        "run_id": row[5],
+        "worker_id": row[6],
+        "created_at": format_timestamp(row[7]),
     }
 
 

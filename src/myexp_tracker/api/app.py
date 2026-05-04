@@ -19,22 +19,26 @@ from __future__ import annotations
 
 import logging
 
-from flask import Flask, jsonify, request
-from flask.typing import ResponseReturnValue
-
 # Database layer
 from db.connection import get_connection
+from flask import Flask, jsonify, request
+from flask.typing import ResponseReturnValue
 
 # Service layer
 from services import metrics as metrics_service
 from services import models_service, projects, runs
+from services import sweeps as sweeps_service
 from services.errors import DomainError
-from services.models import format_timestamp
 
 # Validation layer
 from validation.metrics import ValidationError, validate_metric_payload, validate_model_payload
 from validation.projects import validate_create_project
 from validation.runs import validate_create_run, validate_finish_run
+from validation.sweeps import (
+    validate_create_sweep,
+    validate_job_start_request,
+    validate_next_job_request,
+)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -92,7 +96,7 @@ def create_project() -> ResponseReturnValue:
         return jsonify({"error": str(e)}), 400
     except DomainError as e:
         return jsonify({"error": e.message}), e.http_status
-    except Exception as e:
+    except Exception:
         logger.exception(
             "create_project: unexpected error"
         )
@@ -110,7 +114,7 @@ def list_projects() -> ResponseReturnValue:
     try:
         result = projects.list_projects()
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         logger.exception(
             "list_projects: unexpected error"
         )
@@ -136,7 +140,7 @@ def delete_project(project_id: int) -> ResponseReturnValue:
         return jsonify({"id": project_id, "deleted": True})
     except DomainError as e:
         return jsonify({"error": e.message}), e.http_status
-    except Exception as e:
+    except Exception:
         logger.exception(
             "delete_project: unexpected error"
         )
@@ -165,17 +169,213 @@ def create_run() -> ResponseReturnValue:
     payload = request.get_json(silent=True) or {}
 
     try:
-        name, status, config, project_id = validate_create_run(payload)
-        result = runs.create_run(project_id, name, status, config)
+        name, status, config, project_id, sweep_id = validate_create_run(payload)
+        result = runs.create_run(project_id, name, status, config, sweep_id)
         return jsonify(result), 201
     except ValidationError as e:
         return jsonify({"error": str(e)}), 400
     except DomainError as e:
         return jsonify({"error": e.message}), e.http_status
-    except Exception as e:
+    except Exception:
         logger.exception(
             "create_run: unexpected error"
         )
+        return jsonify({"error": "Internal server error"}), 500
+
+# ─── Sweep Endpoints ───────────────────────────────────
+
+
+@app.post("/sweeps")
+def create_sweep() -> ResponseReturnValue:
+    """Create a new sweep and its jobs.
+
+    Returns:
+        201 Created with sweep details.
+        400 Bad Request if validation fails.
+        404 Not Found if project does not exist.
+    """
+    payload = request.get_json(silent=True) or {}
+
+    try:
+        project_id, name, method, config = validate_create_sweep(payload)
+        result = sweeps_service.create_sweep(
+            project_id,
+            {"name": name, "method": method, "config": config},
+        )
+        return jsonify(result), 201
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("create_sweep: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.get("/sweeps")
+def list_sweeps() -> ResponseReturnValue:
+    """List sweeps, optionally filtered by project.
+
+    Returns:
+        200 OK with list of sweeps.
+        400 Bad Request if query parameters are invalid.
+    """
+    try:
+        project_id_str = request.args.get("project_id")
+        project_id = int(project_id_str) if project_id_str else None
+        result = sweeps_service.list_sweeps(project_id)
+        return jsonify(result)
+    except ValueError:
+        return jsonify({"error": "project_id must be an integer"}), 400
+    except Exception:
+        logger.exception("list_sweeps: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.get("/sweeps/<int:sweep_id>")
+def get_sweep(sweep_id: int) -> ResponseReturnValue:
+    """Get a specific sweep and its jobs.
+
+    Returns:
+        200 OK with sweep details.
+        404 Not Found if sweep does not exist.
+    """
+    try:
+        result = sweeps_service.get_sweep(sweep_id)
+        if result is None:
+            return jsonify({"error": "Sweep not found"}), 404
+        return jsonify(result)
+    except Exception:
+        logger.exception("get_sweep: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.post("/sweeps/<int:sweep_id>/pause")
+def pause_sweep(sweep_id: int) -> ResponseReturnValue:
+    """Pause a sweep.
+
+    Returns:
+        200 OK with updated sweep.
+    """
+    try:
+        result = sweeps_service.pause_sweep(sweep_id)
+        return jsonify(result)
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("pause_sweep: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.post("/sweeps/<int:sweep_id>/resume")
+def resume_sweep(sweep_id: int) -> ResponseReturnValue:
+    """Resume a paused sweep.
+
+    Returns:
+        200 OK with updated sweep.
+    """
+    try:
+        result = sweeps_service.resume_sweep(sweep_id)
+        return jsonify(result)
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("resume_sweep: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.post("/sweeps/<int:sweep_id>/cancel")
+def cancel_sweep(sweep_id: int) -> ResponseReturnValue:
+    """Cancel a sweep.
+
+    Returns:
+        200 OK with updated sweep.
+    """
+    try:
+        result = sweeps_service.cancel_sweep(sweep_id)
+        return jsonify(result)
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("cancel_sweep: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.post("/sweeps/<int:sweep_id>/next-job")
+def next_sweep_job(sweep_id: int) -> ResponseReturnValue:
+    """Assign the next pending job for a sweep to a worker.
+
+    Returns:
+        200 OK with a job payload, or null when no job is available.
+    """
+    payload = request.get_json(silent=True) or {}
+
+    try:
+        worker_id = validate_next_job_request(payload)
+        result = sweeps_service.get_next_job(sweep_id, worker_id)
+        return jsonify(result)
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("next_sweep_job: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.post("/jobs/<int:job_id>/start")
+def start_sweep_job(job_id: int) -> ResponseReturnValue:
+    """Attach a run to a sweep job and mark it running.
+
+    Returns:
+        200 OK with updated job.
+    """
+    payload = request.get_json(silent=True) or {}
+
+    try:
+        run_id = validate_job_start_request(payload)
+        result = sweeps_service.mark_job_running(job_id, run_id)
+        return jsonify(result)
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("start_sweep_job: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.post("/jobs/<int:job_id>/complete")
+def complete_sweep_job(job_id: int) -> ResponseReturnValue:
+    """Mark a sweep job completed.
+
+    Returns:
+        200 OK with updated job.
+    """
+    try:
+        result = sweeps_service.mark_job_completed(job_id)
+        return jsonify(result)
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("complete_sweep_job: unexpected error")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.post("/jobs/<int:job_id>/fail")
+def fail_sweep_job(job_id: int) -> ResponseReturnValue:
+    """Mark a sweep job failed.
+
+    Returns:
+        200 OK with updated job.
+    """
+    try:
+        result = sweeps_service.mark_job_failed(job_id)
+        return jsonify(result)
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception("fail_sweep_job: unexpected error")
         return jsonify({"error": "Internal server error"}), 500
 
 
@@ -198,7 +398,7 @@ def list_runs() -> ResponseReturnValue:
         return jsonify(result)
     except ValueError:
         return jsonify({"error": "project_id must be an integer"}), 400
-    except Exception as e:
+    except Exception:
         logger.exception(
             "list_runs: unexpected error"
         )
@@ -222,7 +422,7 @@ def get_run(run_id: int) -> ResponseReturnValue:
         if result is None:
             return jsonify({"error": "Run not found"}), 404
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         logger.exception(
             "get_run: unexpected error"
         )
@@ -254,7 +454,7 @@ def finish_run(run_id: int) -> ResponseReturnValue:
         return jsonify({"error": str(e)}), 400
     except DomainError as e:
         return jsonify({"error": e.message}), e.http_status
-    except Exception as e:
+    except Exception:
         logger.exception(
             "finish_run: unexpected error"
         )
@@ -290,7 +490,7 @@ def log_metric() -> ResponseReturnValue:
         return jsonify({"error": str(e)}), 400
     except DomainError as e:
         return jsonify({"error": e.message}), e.http_status
-    except Exception as e:
+    except Exception:
         logger.exception(
             "log_metric: unexpected error"
         )
@@ -315,7 +515,7 @@ def get_metrics(run_id: int) -> ResponseReturnValue:
         metric_name = request.args.get("metric_name")
         result = metrics_service.list_metrics(run_id, metric_name)
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         logger.exception(
             "get_metrics: unexpected error"
         )
@@ -350,7 +550,7 @@ def save_model() -> ResponseReturnValue:
         return jsonify({"error": str(e)}), 400
     except DomainError as e:
         return jsonify({"error": e.message}), e.http_status
-    except Exception as e:
+    except Exception:
         logger.exception(
             "save_model: unexpected error"
         )
@@ -374,7 +574,7 @@ def get_model(run_id: int) -> ResponseReturnValue:
         if result is None:
             return jsonify({"error": "Model not found"}), 404
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         logger.exception(
             "get_model: unexpected error"
         )
@@ -395,7 +595,7 @@ def get_latest_model() -> ResponseReturnValue:
         if result is None:
             return jsonify({"error": "Model not found"}), 404
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         logger.exception(
             "get_latest_model: unexpected error"
         )

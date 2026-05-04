@@ -8,13 +8,24 @@ CREATE TABLE IF NOT EXISTS PROJECTS (
 );
 
 CREATE TABLE IF NOT EXISTS SWEEPS (
-    id          TEXT PRIMARY KEY,
-    project_id  INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE CASCADE,
-    name        TEXT NOT NULL,
-    description TEXT,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    config      JSONB,
-    status      TEXT NOT NULL CHECK (status IN ('PENDING', 'RUNNING', 'FINISHED', 'FAILED', 'CANCELED'))
+    id         SERIAL PRIMARY KEY,
+    name       TEXT NOT NULL,
+    config     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    method     TEXT NOT NULL,
+    status     TEXT NOT NULL CHECK (status IN ('CREATED', 'RUNNING', 'PAUSED', 'COMPLETED', 'CANCELED')),
+    project_id INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS SWEEP_JOBS (
+    id         SERIAL PRIMARY KEY,
+    sweep_id   INTEGER NOT NULL REFERENCES SWEEPS(id) ON DELETE CASCADE,
+    config     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status     TEXT NOT NULL CHECK (status IN ('PENDING', 'ASSIGNED', 'RUNNING', 'COMPLETED', 'FAILED')),
+    assigned_at TIMESTAMPTZ,
+    run_id     INTEGER UNIQUE REFERENCES RUNS(id) ON DELETE SET NULL,
+    worker_id  TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS RUNS (
@@ -25,7 +36,7 @@ CREATE TABLE IF NOT EXISTS RUNS (
     config     JSONB,
     name       TEXT NOT NULL,
     project_id INTEGER NOT NULL REFERENCES PROJECTS(id) ON DELETE RESTRICT,
-    sweep_id   TEXT REFERENCES SWEEPS(id) ON DELETE SET NULL
+    sweep_id   INTEGER REFERENCES SWEEPS(id) ON DELETE SET NULL
 );
 
 -- No more id column — you'd never look up a metric by surrogate id anyway.

@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 
 dependencies = [
+  "PyYAML==6.0.2",
 ]
 
 [dependency-groups]
@@ -24,6 +25,10 @@ dev = [
   "yamllint<=1.35.1",
   "deptry<=0.23.0",
 ]
+
+
+[project.scripts]
+sweeps = "myexp_tracker.sweeps.cli:cli"
 
 [project.urls]
 
