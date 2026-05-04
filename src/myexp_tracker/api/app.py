@@ -5,6 +5,14 @@ Architecture:
 - services/: Business logic (projects, runs, metrics, models)
 - validation/: Request payload validation
 - app.py: Flask routes ONLY (minimal orchestration)
+
+Error handling:
+- Validation errors (ValidationError) -> 400
+- Domain errors (DomainError) -> HTTP status from exception.http_status
+  - NotFoundError -> 404
+  - ConflictError -> 409
+  - InvalidStateTransitionError -> 400
+  - Other DomainError -> 400
 """
 
 from __future__ import annotations
@@ -20,6 +28,7 @@ from db.connection import get_connection
 # Service layer
 from services import metrics as metrics_service
 from services import models_service, projects, runs
+from services.errors import DomainError
 from services.models import format_timestamp
 
 # Validation layer
@@ -68,7 +77,10 @@ def create_project() -> ResponseReturnValue:
         description (str): Project description (optional).
 
     Returns:
-        201 Created with project details, or 400/500 on error.
+        201 Created with project details.
+        400 Bad Request if validation fails.
+        409 Conflict if project name already exists.
+        500 Internal Server Error on DB failure.
     """
     payload = request.get_json(silent=True) or {}
 
@@ -78,9 +90,13 @@ def create_project() -> ResponseReturnValue:
         return jsonify(result), 201
     except ValidationError as e:
         return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
     except Exception as e:
-        logger.error(f"Failed to create project: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "create_project: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.get("/projects")
@@ -89,13 +105,16 @@ def list_projects() -> ResponseReturnValue:
 
     Returns:
         200 OK with list of projects.
+        500 Internal Server Error on DB failure.
     """
     try:
         result = projects.list_projects()
         return jsonify(result)
     except Exception as e:
-        logger.error(f"Failed to list projects: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "list_projects: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.delete("/projects/<int:project_id>")
@@ -106,15 +125,22 @@ def delete_project(project_id: int) -> ResponseReturnValue:
         project_id: Project ID (path parameter).
 
     Returns:
-        200 OK with deleted status, 404 if not found, or 500 on error.
+        200 OK with deleted confirmation.
+        404 Not Found if project doesn't exist.
+        409 Conflict if project has associated runs.
+        500 Internal Server Error on DB failure.
     """
     try:
         if not projects.delete_project(project_id):
             return jsonify({"error": "Project not found"}), 404
         return jsonify({"id": project_id, "deleted": True})
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
     except Exception as e:
-        logger.error(f"Failed to delete project {project_id}: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "delete_project: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 # ─── Run Endpoints ─────────────────────────────────────
@@ -131,7 +157,10 @@ def create_run() -> ResponseReturnValue:
         config (dict): Run configuration (optional).
 
     Returns:
-        201 Created with run details, or 400/500 on error.
+        201 Created with run details.
+        400 Bad Request if validation fails or status is invalid.
+        404 Not Found if project doesn't exist.
+        500 Internal Server Error on DB failure.
     """
     payload = request.get_json(silent=True) or {}
 
@@ -141,11 +170,13 @@ def create_run() -> ResponseReturnValue:
         return jsonify(result), 201
     except ValidationError as e:
         return jsonify({"error": str(e)}), 400
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
     except Exception as e:
-        logger.error(f"Failed to create run: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "create_run: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.get("/runs")
@@ -157,6 +188,8 @@ def list_runs() -> ResponseReturnValue:
 
     Returns:
         200 OK with list of runs.
+        400 Bad Request if query parameters are invalid.
+        500 Internal Server Error on DB failure.
     """
     try:
         project_id_str = request.args.get("project_id")
@@ -166,8 +199,10 @@ def list_runs() -> ResponseReturnValue:
     except ValueError:
         return jsonify({"error": "project_id must be an integer"}), 400
     except Exception as e:
-        logger.error(f"Failed to list runs: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "list_runs: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.get("/runs/<int:run_id>")
@@ -178,7 +213,9 @@ def get_run(run_id: int) -> ResponseReturnValue:
         run_id: Run ID (path parameter).
 
     Returns:
-        200 OK with run details, or 404 if not found.
+        200 OK with run details.
+        404 Not Found if run doesn't exist.
+        500 Internal Server Error on DB failure.
     """
     try:
         result = runs.get_run(run_id)
@@ -186,21 +223,26 @@ def get_run(run_id: int) -> ResponseReturnValue:
             return jsonify({"error": "Run not found"}), 404
         return jsonify(result)
     except Exception as e:
-        logger.error(f"Failed to get run {run_id}: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "get_run: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.patch("/runs/<int:run_id>/finish")
 def finish_run(run_id: int) -> ResponseReturnValue:
     """Finish a run and set its final status.
 
-    Enforces business invariant: Can only finish a RUNNING run.
+    Enforces business invariant: Can only transition RUNNING to FINISHED/FAILED/CANCELED.
 
     Request JSON:
         status (str): Final status (FINISHED, FAILED, or CANCELED).
 
     Returns:
-        200 OK with updated run, 400 on invalid transition, 404 if not found, 500 on error.
+        200 OK with updated run.
+        400 Bad Request if validation fails or transition is invalid.
+        404 Not Found if run doesn't exist.
+        500 Internal Server Error on DB failure.
     """
     payload = request.get_json(silent=True) or {}
 
@@ -210,12 +252,13 @@ def finish_run(run_id: int) -> ResponseReturnValue:
         return jsonify(result)
     except ValidationError as e:
         return jsonify({"error": str(e)}), 400
-    except ValueError as e:
-        # Business logic error (invalid transition, not found, etc.)
-        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
     except Exception as e:
-        logger.error(f"Failed to finish run {run_id}: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "finish_run: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 # ─── Metric Endpoints ─────────────────────────────────
@@ -232,7 +275,10 @@ def log_metric() -> ResponseReturnValue:
         value (float): Metric value (required).
 
     Returns:
-        201 Created with metric details, or 400/500 on error.
+        201 Created with metric details.
+        400 Bad Request if validation fails or constraint violated.
+        404 Not Found if run doesn't exist.
+        500 Internal Server Error on DB failure.
     """
     payload = request.get_json(silent=True) or {}
 
@@ -242,11 +288,13 @@ def log_metric() -> ResponseReturnValue:
         return jsonify(result), 201
     except ValidationError as e:
         return jsonify({"error": str(e)}), 400
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
     except Exception as e:
-        logger.error(f"Failed to log metric for run {payload.get('run_id')}: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "log_metric: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.get("/metrics/<int:run_id>")
@@ -261,14 +309,17 @@ def get_metrics(run_id: int) -> ResponseReturnValue:
 
     Returns:
         200 OK with list of metrics.
+        500 Internal Server Error on DB failure.
     """
     try:
         metric_name = request.args.get("metric_name")
         result = metrics_service.list_metrics(run_id, metric_name)
         return jsonify(result)
     except Exception as e:
-        logger.error(f"Failed to get metrics for run {run_id}: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "get_metrics: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 # ─── Model Endpoints ─────────────────────────────────
@@ -284,7 +335,10 @@ def save_model() -> ResponseReturnValue:
         artifact (str): Base64-encoded model bytes (required).
 
     Returns:
-        201 Created with model details, or 400/500 on error.
+        201 Created with model details.
+        400 Bad Request if validation fails.
+        404 Not Found if run doesn't exist.
+        500 Internal Server Error on DB failure.
     """
     payload = request.get_json(silent=True) or {}
 
@@ -294,11 +348,13 @@ def save_model() -> ResponseReturnValue:
         return jsonify(result), 201
     except ValidationError as e:
         return jsonify({"error": str(e)}), 400
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
     except Exception as e:
-        logger.error(f"Failed to save model for run {payload.get('run_id')}: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "save_model: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.get("/models/<int:run_id>")
@@ -309,7 +365,9 @@ def get_model(run_id: int) -> ResponseReturnValue:
         run_id: Run ID (path parameter).
 
     Returns:
-        200 OK with model details, or 404 if not found.
+        200 OK with model details.
+        404 Not Found if model doesn't exist.
+        500 Internal Server Error on DB failure.
     """
     try:
         result = models_service.get_model(run_id)
@@ -317,8 +375,10 @@ def get_model(run_id: int) -> ResponseReturnValue:
             return jsonify({"error": "Model not found"}), 404
         return jsonify(result)
     except Exception as e:
-        logger.error(f"Failed to get model for run {run_id}: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "get_model: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.get("/models/latest")
@@ -326,7 +386,9 @@ def get_latest_model() -> ResponseReturnValue:
     """Get the latest saved model across all runs.
 
     Returns:
-        200 OK with model details, or 404 if no model exists.
+        200 OK with model details.
+        404 Not Found if no models exist.
+        500 Internal Server Error on DB failure.
     """
     try:
         result = models_service.get_latest_model()
@@ -334,8 +396,10 @@ def get_latest_model() -> ResponseReturnValue:
             return jsonify({"error": "Model not found"}), 404
         return jsonify(result)
     except Exception as e:
-        logger.error(f"Failed to get latest model: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception(
+            "get_latest_model: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 if __name__ == "__main__":
