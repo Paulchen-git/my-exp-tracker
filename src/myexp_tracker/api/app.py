@@ -36,7 +36,6 @@ from validation.projects import validate_create_project
 from validation.runs import validate_create_run, validate_finish_run
 from validation.sweeps import (
     validate_create_sweep,
-    validate_job_start_request,
     validate_next_job_request,
 )
 
@@ -325,16 +324,15 @@ def next_sweep_job(sweep_id: int) -> ResponseReturnValue:
 
 @app.post("/jobs/<int:job_id>/start")
 def start_sweep_job(job_id: int) -> ResponseReturnValue:
-    """Attach a run to a sweep job and mark it running.
+    """Mark a sweep job as running.
+
+    Jobs and runs are tracked independently. Both track sweep_id but don't reference each other.
 
     Returns:
         200 OK with updated job.
     """
-    payload = request.get_json(silent=True) or {}
-
     try:
-        run_id = validate_job_start_request(payload)
-        result = sweeps_service.mark_job_running(job_id, run_id)
+        result = sweeps_service.mark_job_running(job_id)
         return jsonify(result)
     except ValidationError as e:
         return jsonify({"error": str(e)}), 400

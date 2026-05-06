@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import socket
 import subprocess
 import sys
-import tempfile
 import uuid
-from pathlib import Path
 from urllib import error, request
 
 import click
@@ -174,51 +173,32 @@ def _run_agent_impl(
         if not isinstance(job_config, dict):
             job_config = {}
 
-        run_id_file = tempfile.NamedTemporaryFile(prefix="myexp-run-", suffix=".txt", delete=False)
-        run_id_file_path = run_id_file.name
-        run_id_file.close()
-
         env = os.environ.copy()
         env["TRACKER_URL"] = base_url
         env["PROJECT_NAME"] = project_name
         env["SWEEP_NAME"] = sweep_name
         env["DUMMY_CONFIG_JSON"] = json.dumps(job_config)
-        env["RUN_ID_OUTPUT_FILE"] = run_id_file_path
 
         click.echo(f"running job_id={job_id} config={job_config}")
+        
+        # Mark job as running (independent of runs)
+        try:
+            _http_json("POST", f"{base_url}/jobs/{job_id}/start")
+        except error.HTTPError as exc:
+            click.echo(f"warning: failed to mark job_id={job_id} as running: {exc}")
+
         proc = subprocess.run(
             [python_executable, script],
             env=env,
             check=False,
         )
 
-        run_id: int | None = None
-        run_id_path = Path(run_id_file_path)
-        try:
-            if run_id_path.exists():
-                content = run_id_path.read_text(encoding="utf-8").strip()
-                if content:
-                    run_id = int(content)
-        finally:
-            if run_id_path.exists():
-                run_id_path.unlink()
-
-        if run_id is not None:
-            try:
-                _http_json(
-                    "POST",
-                    f"{base_url}/jobs/{job_id}/start",
-                    {"run_id": run_id},
-                )
-            except error.HTTPError as exc:
-                click.echo(f"warning: failed to mark start for job_id={job_id}: {exc}")
-
         if proc.returncode == 0:
             _http_json("POST", f"{base_url}/jobs/{job_id}/complete")
-            click.echo(f"completed job_id={job_id} run_id={run_id}")
+            click.echo(f"completed job_id={job_id}")
         else:
             _http_json("POST", f"{base_url}/jobs/{job_id}/fail")
-            click.echo(f"failed job_id={job_id} run_id={run_id} returncode={proc.returncode}")
+            click.echo(f"failed job_id={job_id} returncode={proc.returncode}")
 
         jobs_done += 1
 

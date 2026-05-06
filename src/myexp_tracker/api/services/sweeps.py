@@ -302,8 +302,12 @@ def get_next_job(sweep_id: int, worker_id: str) -> dict | None:
     return format_sweep_job(row) if row else None
 
 
-def mark_job_running(job_id: int, run_id: int) -> dict:
-    """Attach a run to a sweep job and mark it running."""
+def mark_job_running(job_id: int) -> dict:
+    """Mark a sweep job as running.
+    
+    Transitions job from ASSIGNED to RUNNING state without validating runs.
+    Jobs and runs are independent: both track sweep_id but don't reference each other.
+    """
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -319,7 +323,8 @@ def mark_job_running(job_id: int, run_id: int) -> dict:
             if job_row is None:
                 raise NotFoundError(f"Job {job_id} not found")
 
-            if job_row[3] == SweepJobStatus.RUNNING and job_row[5] == run_id:
+            # Idempotent: already running is OK
+            if job_row[3] == SweepJobStatus.RUNNING:
                 return format_sweep_job(job_row)
 
             if job_row[3] not in {SweepJobStatus.ASSIGNED, SweepJobStatus.RUNNING}:
@@ -328,33 +333,13 @@ def mark_job_running(job_id: int, run_id: int) -> dict:
                 )
 
             cur.execute(
-                (
-                    "SELECT id, status, start_time, end_time, config, name, project_id, sweep_id "
-                    "FROM RUNS WHERE id = %s FOR UPDATE"
-                ),
-                (run_id,),
-            )
-            run_row = cur.fetchone()
-            if run_row is None:
-                raise NotFoundError(f"Run {run_id} not found")
-
-            if run_row[7] != job_row[1]:
-                raise ConflictError(f"Run {run_id} does not belong to sweep {job_row[1]}")
-
-            if run_row[1] != "RUNNING":
-                raise InvalidStateTransitionError(
-                    f"Run {run_id} must be RUNNING before a job can be started"
-                )
-
-            cur.execute(
                 """
                 UPDATE SWEEP_JOBS
-                SET status = %s,
-                    run_id = %s
+                SET status = %s
                 WHERE id = %s
                 RETURNING id, sweep_id, config, status, assigned_at, run_id, worker_id, created_at
                 """,
-                (SweepJobStatus.RUNNING, run_id, job_id),
+                (SweepJobStatus.RUNNING, job_id),
             )
             updated_row = cur.fetchone()
 
