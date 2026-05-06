@@ -1,0 +1,25 @@
+services:
+  myexp-tracker-db:
+    image: timescale/timescaledb:2.26.4-pg18
+    container_name: myexp-tracker-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: myexp_tracker_db
+    networks:
+      - myexp-tracker-network
+    volumes:
+      - myexp-tracker-db-data:/var/lib/postgresql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d myexp_tracker_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  myexp-tracker-network:
+    driver: bridge
+
+volumes:
+  myexp-tracker-db-data:
