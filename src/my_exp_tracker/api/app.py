@@ -1,0 +1,143 @@
+"""Minimal experiment tracker API - Refactored for clean architecture.
+
+Architecture:
+- db/connection.py: Connection pool and transaction management
+- services/: Business logic (projects, runs, metrics, models)
+- validation/: Request payload validation
+- app.py: Flask routes ONLY (minimal orchestration)
+
+Error handling:
+- Validation errors (ValidationError) -> 400
+- Domain errors (DomainError) -> HTTP status from exception.http_status
+  - NotFoundError -> 404
+  - ConflictError -> 409
+  - InvalidStateTransitionError -> 400
+  - Other DomainError -> 400
+"""
+
+from __future__ import annotations
+
+import logging
+
+# Database layer
+from db.connection import get_connection, get_cursor
+from flask import Flask, jsonify, request
+from flask.typing import ResponseReturnValue
+
+# Services layer
+from services.errors import DomainError
+from services import projects
+
+# Validation layer
+from validation.projects import ValidationError, validate_create_project
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+app = Flask(__name__)
+
+
+# ─── Health & Status ─────────────────────────────────────
+
+
+@app.get("/health")
+def health() -> ResponseReturnValue:
+    """Basic health endpoint with DB check.
+
+    Returns:
+        Health response JSON with status and optional error details.
+    """
+    try:
+        with get_connection() as conn:
+            with get_cursor(conn) as cur:
+                cur.execute("SELECT 1")
+                _ = cur.fetchone()
+    except Exception as exc:  # pragma: no cover
+        logger.error(f"Health check failed: {exc}")
+        return jsonify({"status": "error", "error": str(exc)}), 500
+
+    return jsonify({"status": "ok"})
+
+
+# ─── Project Endpoints ─────────────────────────────────
+
+
+@app.post("/projects")
+def create_project() -> ResponseReturnValue:
+    """Create a new project.
+
+    Request JSON:
+        name (str): Project name (required, unique).
+        description (str): Project description (optional).
+
+    Returns:
+        201 Created with project details.
+        400 Bad Request if validation fails.
+        409 Conflict if project name already exists.
+        500 Internal Server Error on DB failure.
+    """
+    payload = request.get_json(silent=True) or {}
+
+    try:
+        name, description = validate_create_project(payload)
+        result = projects.create_project(name, description)
+        return jsonify(result), 201
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception(
+            "create_project: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.get("/projects")
+def list_projects() -> ResponseReturnValue:
+    """List all projects.
+
+    Returns:
+        200 OK with list of projects.
+        500 Internal Server Error on DB failure.
+    """
+    try:
+        result = projects.list_projects()
+        return jsonify(result)
+    except Exception:
+        logger.exception(
+            "list_projects: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.delete("/projects/<int:project_id>")
+def delete_project(project_id: int) -> ResponseReturnValue:
+    """Delete a project.
+
+    Args:
+        project_id: Project ID (path parameter).
+
+    Returns:
+        200 OK with deleted confirmation.
+        404 Not Found if project doesn't exist.
+        409 Conflict if project has associated runs.
+        500 Internal Server Error on DB failure.
+    """
+    try:
+        if not projects.delete_project(project_id):
+            return jsonify({"error": "Project not found"}), 404
+        return jsonify({"id": project_id, "deleted": True})
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception(
+            "delete_project: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8500)

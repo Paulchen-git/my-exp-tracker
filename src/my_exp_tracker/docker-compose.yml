@@ -17,6 +17,17 @@ services:
       timeout: 5s
       retries: 5
 
+  myexp-tracker-api:
+    build: ./api
+    container_name: myexp-tracker-api
+    depends_on:
+      myexp-tracker-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8500:8500"
+    networks:
+      - myexp-tracker-network
+
 networks:
   myexp-tracker-network:
     driver: bridge
