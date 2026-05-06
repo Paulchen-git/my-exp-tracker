@@ -63,6 +63,63 @@ def serialize_run(row: psycopg2.extras.RealDictRow) -> dict[str, Any]:
     }
 
 
+def serialize_sweep(row: psycopg2.extras.RealDictRow) -> dict[str, Any]:
+    config = row["config"]
+    if isinstance(config, str):
+        config = json.loads(config or "{}")
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "config": config or {},
+        "method": row["method"],
+        "status": row["status"],
+        "project_id": row["project_id"],
+        "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+    }
+
+
+def _metric_payload(
+    metric_rows: list[psycopg2.extras.RealDictRow], owner_id: int
+) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    metrics: list[dict[str, Any]] = []
+    series: dict[str, list[dict[str, Any]]] = {}
+    for i, metric_row in enumerate(metric_rows):
+        metric_name = metric_row["metric_name"]
+        point = {
+            "step": metric_row["step"],
+            "value": float(metric_row["value"]),
+            "timestamp": metric_row["timestamp"].isoformat() if metric_row["timestamp"] else None,
+        }
+        metrics.append(
+            {
+                "id": i,
+                "run_id": owner_id,
+                "metric_name": metric_name,
+                "step": point["step"],
+                "value": point["value"],
+                "timestamp": point["timestamp"],
+            }
+        )
+        series.setdefault(metric_name, []).append(point)
+
+    return metrics, series
+
+
+def _run_list_row(row: psycopg2.extras.RealDictRow) -> dict[str, Any]:
+    run = serialize_run(row)
+    run["metric_count"] = row["metric_count"] or 0
+    run["max_step"] = row["max_step"] or 0
+    return run
+
+
+def _sweep_list_row(row: psycopg2.extras.RealDictRow) -> dict[str, Any]:
+    sweep = serialize_sweep(row)
+    sweep["run_count"] = row["run_count"] or 0
+    sweep["running_run_count"] = row["running_run_count"] or 0
+    sweep["latest_run_time"] = row["latest_run_time"].isoformat() if row["latest_run_time"] else None
+    return sweep
+
+
 @app.route("/api/projects", methods=["GET"])
 def list_projects() -> Response | tuple[Response, int]:
     try:
@@ -134,6 +191,124 @@ def delete_project(project_id: int) -> Response | tuple[Response, int]:
         if not row:
             return jsonify({"error": "Project not found"}), 404
         return jsonify({"id": row[0], "deleted": True})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/sweeps", methods=["GET"])
+def list_sweeps() -> Response | tuple[Response, int]:
+    project_id = request.args.get("project_id")
+    params: tuple[Any, ...] = ()
+    project_clause = ""
+    if project_id not in {None, ""}:
+        try:
+            params = (int(project_id),)
+            project_clause = "WHERE s.project_id = %s"
+        except (TypeError, ValueError):
+            return jsonify({"error": "project_id must be an integer"}), 400
+
+    try:
+        with get_db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    f"""
+                    SELECT
+                        s.id,
+                        s.name,
+                        s.config,
+                        s.method,
+                        s.status,
+                        s.project_id,
+                        s.created_at,
+                        COUNT(r.id) AS run_count,
+                        COUNT(*) FILTER (WHERE r.status = 'RUNNING') AS running_run_count,
+                        MAX(r.start_time) AS latest_run_time
+                    FROM sweeps s
+                    LEFT JOIN runs r ON s.id = r.sweep_id
+                    {project_clause}
+                    GROUP BY s.id, s.name, s.config, s.method, s.status, s.project_id, s.created_at
+                    ORDER BY s.created_at DESC, s.id DESC
+                    """,
+                    params,
+                )
+                rows = cur.fetchall()
+
+        return jsonify([_sweep_list_row(row) for row in rows])
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/sweeps/<int:sweep_id>", methods=["GET"])
+def get_sweep(sweep_id: int) -> Response | tuple[Response, int]:
+    try:
+        with get_db() as conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT id, name, config, method, status, project_id, created_at
+                    FROM sweeps
+                    WHERE id = %s
+                    """,
+                    (sweep_id,),
+                )
+                sweep_row = cur.fetchone()
+                if not sweep_row:
+                    return jsonify({"error": "Not found"}), 404
+
+                cur.execute(
+                    """
+                    SELECT
+                        r.id,
+                        r.status,
+                        r.start_time,
+                        r.end_time,
+                        r.config,
+                        r.name,
+                        r.project_id,
+                        r.sweep_id,
+                        COUNT(m.timestamp) AS metric_count,
+                        MAX(m.step) AS max_step
+                    FROM runs r
+                    LEFT JOIN metrics m ON r.id = m.run_id
+                    WHERE r.sweep_id = %s
+                    GROUP BY r.id, r.status, r.start_time, r.end_time, r.config, r.name, r.project_id, r.sweep_id
+                    ORDER BY r.start_time DESC, r.id DESC
+                    """,
+                    (sweep_id,),
+                )
+                run_rows = cur.fetchall()
+
+                cur.execute(
+                    """
+                    SELECT m.run_id, m.metric_name, m.step, m.value, m.timestamp
+                    FROM metrics m
+                    JOIN runs r ON r.id = m.run_id
+                    WHERE r.sweep_id = %s
+                    ORDER BY m.metric_name, m.step, m.timestamp, m.run_id
+                    """,
+                    (sweep_id,),
+                )
+                metric_rows = cur.fetchall()
+
+        metrics_by_run: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        for metric_row in metric_rows:
+            run_key = str(metric_row["run_id"])
+            metric_name = metric_row["metric_name"]
+            metrics_by_run.setdefault(run_key, {}).setdefault(metric_name, []).append(
+                {
+                    "step": metric_row["step"],
+                    "value": float(metric_row["value"]),
+                    "timestamp": metric_row["timestamp"].isoformat() if metric_row["timestamp"] else None,
+                }
+            )
+
+        return jsonify(
+            {
+                "sweep": serialize_sweep(sweep_row),
+                "runs": [_run_list_row(row) for row in run_rows],
+                "metrics_by_run": metrics_by_run,
+            }
+        )
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
 
