@@ -1,18 +1,24 @@
 import json
 from typing import Any
-from urllib import request
+from urllib import parse, request
 
 def send_request(tracker_url: str, method: str, endpoint: str, payload: dict | None = None) -> dict[str, Any]:
         
         headers = {}
         data = None
+        url = f"{tracker_url}/{endpoint}"
 
-        if payload is not None:
+        if method == "GET" and payload is not None:
+            # For GET requests, add parameters to URL as query string
+            query_string = parse.urlencode(payload)
+            url = f"{url}?{query_string}"
+        elif payload is not None:
+            # For other methods (POST, PUT, etc.), send payload in body
             data = json.dumps(payload).encode("utf-8")
             headers["Content-Type"] = "application/json"
         
         req = request.Request(
-            f"{tracker_url}/{endpoint}",
+            url,
             data=data,
             method=method,
             headers=headers,

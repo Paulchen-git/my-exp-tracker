@@ -26,10 +26,11 @@ from flask.typing import ResponseReturnValue
 
 # Services layer
 from services.errors import DomainError
-from services import projects
+from services import projects, runs
 
 # Validation layer
 from validation.projects import ValidationError, validate_create_project
+from validation.runs import validate_create_run
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -137,6 +138,63 @@ def delete_project(project_id: int) -> ResponseReturnValue:
         )
         return jsonify({"error": "Internal server error"}), 500
 
+
+# ─── Runs Endpoints ─────────────────────────────────
+
+@app.post("/runs")
+def create_run() -> ResponseReturnValue:
+    """Create a new run.
+
+    Request JSON:
+        project_id (int): Parent project ID (required).
+        name (str): Run name (optional, default "unnamed-run").
+        status (str): Initial status (optional, default "RUNNING").
+        config (dict): Run configuration (optional).
+
+    Returns:
+        201 Created with run details.
+        400 Bad Request if validation fails or status is invalid.
+        404 Not Found if project doesn't exist.
+        500 Internal Server Error on DB failure.
+    """
+    payload = request.get_json(silent=True) or {}
+
+    try:
+        project_id, name, config, sweep_id = validate_create_run(payload)
+        result = runs.create_run(project_id, name, config, sweep_id)
+        return jsonify(result), 201
+    except ValidationError as e:
+        return jsonify({"error": str(e)}), 400
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception(
+            "create_run: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.get("/runs")
+def list_runs() -> ResponseReturnValue:
+    """List runs, optionally filtered by project.
+
+    Query Parameters:
+        project_id (int, optional): Filter runs by project ID.
+
+    Returns:
+        200 OK with list of runs.
+        500 Internal Server Error on DB failure.
+    """
+    project_id = request.args.get("project_id", type=int)
+
+    try:
+        result = runs.list_runs(project_id)
+        return jsonify(result)
+    except Exception:
+        logger.exception(
+            "list_runs: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
 
 
 if __name__ == "__main__":
