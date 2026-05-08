@@ -57,6 +57,17 @@ class Run:
         self.status = new_status
 
 
+@dataclass
+class Metric:
+    """Metric domain model."""
+
+    run_id: int
+    metric_name: str
+    step: int
+    value: float
+    timestamp: datetime
+
+
 def format_timestamp(value: datetime | object) -> str | object:
     """Format a datetime to ISO format string for JSON responses.
 
@@ -96,4 +107,15 @@ def format_run(row: tuple) -> dict:
         "name": row[5],
         "project_id": row[6],
         "sweep_id": row[7] if len(row) > 7 else None,
+    }
+
+
+def format_metric(row: tuple) -> dict:
+    """Convert metric database row to response dict."""
+    return {
+        "run_id": row[0],
+        "metric_name": row[1],
+        "step": row[2],
+        "value": row[3],
+        "timestamp": format_timestamp(row[4]),
     }
