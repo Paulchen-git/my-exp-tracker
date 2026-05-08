@@ -13,6 +13,9 @@ from __future__ import annotations
 class RunStatus:
     """Valid run statuses in the experiment lifecycle."""
 
+    PENDING = "PENDING"
+    """Run is created but not yet started."""
+
     RUNNING = "RUNNING"
     """Run is currently executing."""
 
@@ -25,7 +28,7 @@ class RunStatus:
     CANCELED = "CANCELED"
     """Run was manually canceled."""
 
-    ALL = {RUNNING, FINISHED, FAILED, CANCELED}
+    ALL = {PENDING, RUNNING, FINISHED, FAILED, CANCELED}
     """Set of all valid statuses."""
 
     TERMINAL = {FINISHED, FAILED, CANCELED}
@@ -35,6 +38,7 @@ class RunStatus:
 # ─── Valid State Transitions──────────────────────────────
 
 RUN_STATUS_TRANSITIONS = {
+    RunStatus.PENDING: {RunStatus.RUNNING},
     RunStatus.RUNNING: {RunStatus.FINISHED, RunStatus.FAILED, RunStatus.CANCELED},
     RunStatus.FINISHED: set(),
     RunStatus.FAILED: set(),

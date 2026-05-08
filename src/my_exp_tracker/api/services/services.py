@@ -17,6 +17,46 @@ class Project:
     created_at: datetime
 
 
+@dataclass
+class Run:
+    """Run domain model with business logic."""
+
+    id: int
+    status: str
+    start_time: datetime
+    end_time: datetime | None
+    config: dict[str, Any]
+    name: str
+    project_id: int
+    sweep_id: int | None = None
+
+    # Allowed run statuses
+    ALLOWED_STATUSES = {"RUNNING", "FINISHED", "FAILED", "CANCELED"}
+
+    # Valid status transitions: from_status -> set of allowed to_status
+    VALID_TRANSITIONS = {
+        "RUNNING": {"FINISHED", "FAILED", "CANCELED"},
+        "FINISHED": set(),
+        "FAILED": set(),
+        "CANCELED": set(),
+    }
+
+    def can_transition_to(self, new_status: str) -> bool:
+        """Check if transition from current status to new_status is allowed."""
+        if new_status not in self.ALLOWED_STATUSES:
+            return False
+        allowed = self.VALID_TRANSITIONS.get(self.status, set())
+        return new_status in allowed
+
+    def transition_to(self, new_status: str) -> None:
+        """Update status, validating transition rules."""
+        if not self.can_transition_to(new_status):
+            raise ValueError(
+                f"Cannot transition run from {self.status} to {new_status}"
+            )
+        self.status = new_status
+
+
 def format_timestamp(value: datetime | object) -> str | object:
     """Format a datetime to ISO format string for JSON responses.
 
@@ -41,3 +81,19 @@ def format_project(row: tuple) -> dict:
     }
 
 
+
+def format_run(row: tuple) -> dict:
+    """Convert run database row to response dict.
+
+    Expects row format: (id, status, start_time, end_time, config, name, project_id, sweep_id)
+    """
+    return {
+        "id": row[0],
+        "status": row[1],
+        "start_time": format_timestamp(row[2]),
+        "end_time": format_timestamp(row[3]) if row[3] else None,
+        "config": row[4],
+        "name": row[5],
+        "project_id": row[6],
+        "sweep_id": row[7] if len(row) > 7 else None,
+    }
