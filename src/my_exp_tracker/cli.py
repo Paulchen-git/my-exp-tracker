@@ -176,5 +176,37 @@ def sweep():
     pass
 
 
+@sweep.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--project-id', type=int, required=True)
+@click.option('--name', type=str, required=True)
+@click.option('--config_path', type=str, default=None)
+def create(tracker_url: str, project_id: int, name: str, config_path: str | None):
+    """Create a new sweep."""
+    # Not implemented yet - placeholder for future sweep creation logic
+    click.echo("Sweep creation not implemented yet.")
+
+
+@sweep.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--project-id', type=int, default=None)
+def list(tracker_url: str, project_id: int | None):
+    """
+    List sweeps.
+
+    Optionally filter by project ID. Returns a list of sweeps with their IDs, names, and creation dates.
+    """
+    # Not implemented yet - placeholder for future sweep listing logic
+    click.echo("Sweep listing not implemented yet.")
+
+@sweep.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--sweep-id', type=int, required=True)
+def delete(tracker_url: str, sweep_id: int):
+    """Delete a sweep."""
+    # Not implemented yet - placeholder for future sweep deletion logic
+    click.echo("Sweep deletion not implemented yet.")
+
+
 if __name__ == "__main__":
     cli()
