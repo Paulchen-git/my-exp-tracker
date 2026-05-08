@@ -140,20 +140,3 @@ def delete_project(project_id: int) -> bool:
         logger.warning("delete_project: project not found", extra={"project_id": project_id})
 
     return deleted
-
-
-def project_exists(project_id: int) -> bool:
-    """Check if a project exists.
-
-    Args:
-        project_id: Project ID.
-
-    Returns:
-        True if exists, False otherwise.
-    """
-    with get_connection() as conn:
-        with get_cursor(conn) as cur:
-            cur.execute("SELECT 1 FROM PROJECTS WHERE id = %s", (project_id,))
-            row = cur.fetchone()
-
-    return row is not None
