@@ -197,5 +197,28 @@ def list_runs() -> ResponseReturnValue:
         return jsonify({"error": "Internal server error"}), 500
 
 
+@app.delete("/runs/<int:run_id>")
+def delete_run(run_id: int) -> ResponseReturnValue:
+    """Delete a run.
+
+    Args:
+        run_id: Run ID (path parameter).
+
+    Returns:
+        200 OK with deleted confirmation.
+        404 Not Found if run doesn't exist.
+        500 Internal Server Error on DB failure.
+    """
+    try:
+        if not runs.delete_run(run_id):
+            return jsonify({"error": "Run not found"}), 404
+        return jsonify({"id": run_id, "deleted": True})
+    except Exception:
+        logger.exception(
+            "delete_run: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8500)

@@ -157,6 +157,19 @@ def list(tracker_url: str, project_id: int | None):
     click.echo(f"Runs: {response}")
 
 
+@run.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--run-id', type=int, required=True)
+def delete(tracker_url: str, run_id: int):
+    """Delete a run."""
+    try:
+        response = send_request(tracker_url, "DELETE", f"runs/{run_id}", None)
+    except Exception as e:
+        click.echo(f"Error deleting run: {e}")
+        return
+    click.echo(f"Run deleted: {response}")
+
+
 @cli.group()
 def sweep():
     """Manage sweeps."""
