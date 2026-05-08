@@ -146,3 +146,47 @@ def list_runs(project_id: int | None = None) -> list[dict]:
             rows = cur.fetchall()
 
     return [format_run(row) for row in rows]
+
+
+def delete_run(run_id: int) -> bool:
+    """Delete a run by id.
+    Should only be used for runs in non-active states (e.g. PENDING, FINISHED, FAILED, CANCELED).
+
+    Args:
+        run_id: Run ID to delete.
+
+    Returns:
+        True if run was successfully deleted, False if not found.
+
+    Raises:
+        NotFoundError: If run doesn't exist.
+        InvalidStateTransitionError: If run is in an active state (e.g. RUNNING).
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+
+
+            # Check if run exists and get status
+            cur.execute("SELECT status FROM RUNS WHERE id = %s", (run_id,))
+            row = cur.fetchone()
+            if row is None:
+                logger.warning(
+                    "delete_run: run not found",
+                    extra={"run_id": run_id},
+                )
+                raise NotFoundError(f"Run {run_id} does not exist")
+            else:
+                status = row[0]
+                if status == RunStatus.RUNNING:
+                    logger.warning(
+                        "delete_run: cannot delete active run",
+                        extra={"run_id": run_id, "status": status},
+                    )
+                    raise InvalidStateTransitionError(f"Cannot delete active run {run_id} with status {status}")
+            cur.execute("DELETE FROM RUNS WHERE id = %s", (run_id,))
+            
+    logger.info(
+        "delete_run",
+        extra={"run_id": run_id},
+    )
+    return True
