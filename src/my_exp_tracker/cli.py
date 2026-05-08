@@ -32,6 +32,7 @@ Sweep Commands
 
 import click
 from .utils.utils import send_request
+import json
 
 
 @click.group()
@@ -112,6 +113,48 @@ def delete(tracker_url: str, project_id: str):
 def run():
     """Manage runs."""
     pass
+
+
+@run.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--project-id', type=int, required=True)
+@click.option('--name', type=str, required=True)
+@click.option('--config_path', type=str, default=None)
+@click.option('--sweep-id', type=int, default=None)
+def create(tracker_url: str, project_id: int, name: str, config_path: str | None, sweep_id: int | None):
+    """Create a new run."""
+    config = {}
+    if config_path is not None:
+        try:
+            with open(config_path, 'r') as f:
+                config = json.load(f)
+        except Exception as e:
+            click.echo(f"Error loading config from {config_path}: {e}")
+            return
+    try:
+        response = send_request(tracker_url, "POST", "runs", {"project_id": project_id, "name": name, "config": config, "sweep_id": sweep_id})
+    except Exception as e:
+        click.echo(f"Error creating run: {e}")
+        return
+    click.echo(f"Run created: {response}")
+
+
+@run.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--project-id', type=int, default=None)
+def list(tracker_url: str, project_id: int | None):
+    """
+    List runs.
+
+    Optionally filter by project ID. Returns a list of runs with their IDs, names, statuses, and creation dates.
+    """
+    params = {"project_id": project_id} if project_id is not None else None
+    try:
+        response = send_request(tracker_url, "GET", "runs", params)
+    except Exception as e:
+        click.echo(f"Error listing runs: {e}")
+        return
+    click.echo(f"Runs: {response}")
 
 
 @cli.group()
