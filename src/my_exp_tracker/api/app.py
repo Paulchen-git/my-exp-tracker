@@ -176,19 +176,21 @@ def create_run() -> ResponseReturnValue:
 
 @app.get("/runs")
 def list_runs() -> ResponseReturnValue:
-    """List runs, optionally filtered by project.
+    """List runs, optionally filtered by project and status.
 
     Query Parameters:
         project_id (int, optional): Filter runs by project ID.
+        status (str, optional): Filter runs by status.
 
     Returns:
         200 OK with list of runs.
         500 Internal Server Error on DB failure.
     """
     project_id = request.args.get("project_id", type=int)
+    status = request.args.get("status", type=str)  
 
     try:
-        result = runs.list_runs(project_id)
+        result = runs.list_runs(project_id, status)
         return jsonify(result)
     except Exception:
         logger.exception(
