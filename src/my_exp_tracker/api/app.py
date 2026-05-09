@@ -112,6 +112,29 @@ def list_projects() -> ResponseReturnValue:
         )
         return jsonify({"error": "Internal server error"}), 500
 
+@app.get("/projects/<int:project_id>")
+def get_project(project_id: int) -> ResponseReturnValue:
+    """Get project details by ID.
+
+    Args:
+        project_id: Project ID (path parameter).
+
+    Returns:
+        200 OK with project details.
+        404 Not Found if project doesn't exist.
+        500 Internal Server Error on DB failure.
+    """
+    try:
+        result = projects.get_project(project_id)
+        if result is None:
+            return jsonify({"error": "Project not found"}), 404
+        return jsonify(result)
+    except Exception:
+        logger.exception(
+            "get_project: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
 
 @app.delete("/projects/<int:project_id>")
 def delete_project(project_id: int) -> ResponseReturnValue:
