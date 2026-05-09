@@ -117,11 +117,12 @@ def get_run(run_id: int) -> dict | None:
     return format_run(row) if row else None
 
 
-def list_runs(project_id: int | None = None) -> list[dict]:
-    """List runs, optionally filtered by project.
+def list_runs(project_id: int | None = None, status: str | None = None) -> list[dict]:
+    """List runs, optionally filtered by project and status.
 
     Args:
         project_id: Optional project ID to filter by.
+        status: Optional status to filter by.
 
     Returns:
         List of run response dicts.
@@ -129,20 +130,38 @@ def list_runs(project_id: int | None = None) -> list[dict]:
     with get_connection() as conn:
         with conn.cursor() as cur:
             if project_id is not None:
-                cur.execute(
-                    """
-                    SELECT id, status, start_time, end_time, config, name, project_id, sweep_id
-                    FROM RUNS WHERE project_id = %s ORDER BY start_time DESC
+                if status is not None:
+                    cur.execute(
+                        """
+                        SELECT id, status, start_time, end_time, config, name, project_id, sweep_id
+                        FROM RUNS WHERE project_id = %s AND status = %s ORDER BY start_time DESC
+                        """,
+                        (project_id, status),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT id, status, start_time, end_time, config, name, project_id, sweep_id
+                        FROM RUNS WHERE project_id = %s ORDER BY start_time DESC
                     """,
                     (project_id,),
                 )
             else:
-                cur.execute(
-                    """
-                    SELECT id, status, start_time, end_time, config, name, project_id, sweep_id
-                    FROM RUNS ORDER BY start_time DESC
-                    """
-                )
+                if status is not None:
+                    cur.execute(
+                        """
+                        SELECT id, status, start_time, end_time, config, name, project_id, sweep_id
+                        FROM RUNS WHERE status = %s ORDER BY start_time DESC
+                        """,
+                        (status,),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT id, status, start_time, end_time, config, name, project_id, sweep_id
+                        FROM RUNS ORDER BY start_time DESC
+                        """
+                    )
             rows = cur.fetchall()
 
     return [format_run(row) for row in rows]

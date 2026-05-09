@@ -143,13 +143,14 @@ def create(tracker_url: str, project_id: int, name: str, config_path: str, sweep
 @run.command()
 @click.option('--tracker-url', type=str, default='http://localhost:8500')
 @click.option('--project-id', type=int, default=None)
-def list(tracker_url: str, project_id: int | None):
+@click.option('--status', type=str, default=None)
+def list(tracker_url: str, project_id: int | None, status: str | None):
     """
     List runs.
 
     Optionally filter by project ID. Returns a list of runs with their IDs, names, statuses, and creation dates.
     """
-    params = {"project_id": project_id} if project_id is not None else None
+    params = {"project_id": project_id, "status": status} if project_id is not None or status is not None else None
     try:
         response = send_request(tracker_url, "GET", "runs", params)
     except Exception as e:
