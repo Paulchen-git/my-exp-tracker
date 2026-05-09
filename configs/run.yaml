@@ -1,0 +1,9 @@
+# Run configuration file for my-exp-tracker
+# This file defines the configuration for running runs with my-exp-tracker.
+
+# Example run configuration
+
+program: ./scripts/dummy_experiment.py
+parameters:
+  lr: 0.001
+  batch_size: 64
