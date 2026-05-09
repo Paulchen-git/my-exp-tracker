@@ -220,5 +220,59 @@ def delete_run(run_id: int) -> ResponseReturnValue:
         return jsonify({"error": "Internal server error"}), 500
 
 
+@app.get("/runs/<int:run_id>")
+def get_run(run_id: int) -> ResponseReturnValue:
+    """Get run details by ID.
+
+    Args:
+        run_id: Run ID (path parameter).
+
+    Returns:
+        200 OK with run details.
+        404 Not Found if run doesn't exist.
+        500 Internal Server Error on DB failure.
+    """
+    try:
+        result = runs.get_run(run_id)
+        if result is None:
+            return jsonify({"error": "Run not found"}), 404
+        return jsonify(result)
+    except Exception:
+        logger.exception(
+            "get_run: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
+
+@app.put("/runs/<int:run_id>/status")
+def update_run_status(run_id: int) -> ResponseReturnValue:
+    """Update the status of a run.
+
+    Args:
+        run_id: Run ID (path parameter).
+
+    Returns:
+        200 OK with updated run details.
+        400 Bad Request if status is invalid.
+        404 Not Found if run doesn't exist.
+        500 Internal Server Error on DB failure.
+    """
+    payload = request.get_json(silent=True) or {}
+    new_status = payload.get("status")
+
+    if not new_status:
+        return jsonify({"error": "Status is required"}), 400
+
+    try:
+        result = runs.update_run_status(run_id, new_status)
+        return jsonify(result)
+    except DomainError as e:
+        return jsonify({"error": e.message}), e.http_status
+    except Exception:
+        logger.exception(
+            "update_run_status: unexpected error"
+        )
+        return jsonify({"error": "Internal server error"}), 500
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8500)

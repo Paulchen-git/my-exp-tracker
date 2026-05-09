@@ -16,7 +16,7 @@ import logging
 from db.connection import get_connection
 from psycopg2.extras import Json  # type: ignore[import-not-found]
 
-from services.constants import RunStatus
+from services.constants import RunStatus, RUN_STATUS_TRANSITIONS
 from services.errors import InvalidStateTransitionError, NotFoundError
 from services.services import format_run
 
@@ -190,3 +190,58 @@ def delete_run(run_id: int) -> bool:
         extra={"run_id": run_id},
     )
     return True
+
+def update_run_status(run_id: int, new_status: str) -> dict:
+    """Update the status of a run, enforcing valid transitions.
+
+    Args:
+        run_id: Run ID to update.
+        new_status: New status to transition to.
+    Returns:
+        Updated run response dict.
+    Raises:
+        NotFoundError: If run doesn't exist.
+        InvalidStateTransitionError: If transition is not allowed.
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            # Check if run exists and get current status
+            cur.execute("SELECT status FROM RUNS WHERE id = %s", (run_id,))
+            row = cur.fetchone()
+            if row is None:
+                logger.warning(
+                    "update_run_status: run not found",
+                    extra={"run_id": run_id},
+                )
+                raise NotFoundError(f"Run {run_id} does not exist")
+            else:
+                current_status = row[0]
+                if new_status not in RUN_STATUS_TRANSITIONS.get(current_status, set()):
+                    logger.warning(
+                        "update_run_status: invalid status transition",
+                        extra={"run_id": run_id, "current_status": current_status, "new_status": new_status},
+                    )
+                    raise InvalidStateTransitionError(f"Cannot transition run {run_id} from {current_status} to {new_status}")
+            # Perform update
+            cur.execute(
+                """
+                UPDATE RUNS SET status = %s, end_time = CASE WHEN %s IN ('FINISHED', 'FAILED', 'CANCELED') THEN NOW() ELSE NULL END
+                WHERE id = %s RETURNING id, status, start_time, end_time, config, name, project_id, sweep_id
+                """,
+                (new_status, new_status, run_id),
+            )
+            updated_row = cur.fetchone()
+
+    if updated_row is None:
+        logger.error(
+            "update_run_status: failed to update run",
+            extra={"run_id": run_id, "new_status": new_status},
+        )
+        raise RuntimeError(f"Failed to update run {run_id} to status {new_status}")
+
+    result = format_run(updated_row)
+    logger.info(
+        "update_run_status",
+        extra={"run_id": run_id, "new_status": new_status},
+    )
+    return result
