@@ -82,8 +82,13 @@ def format_timestamp(value: datetime | object) -> str | object:
     return value
 
 
-def format_project(row: tuple) -> dict:
+def format_project(row: tuple, verb: str = "full") -> dict:
     """Convert project database row to response dict."""
+    if verb == "light":
+        return {
+            "id": row[0],
+            "name": row[1],
+        }
     return {
         "id": row[0],
         "name": row[1],
@@ -93,11 +98,17 @@ def format_project(row: tuple) -> dict:
 
 
 
-def format_run(row: tuple) -> dict:
+def format_run(row: tuple, verb: str = "full") -> dict:
     """Convert run database row to response dict.
 
     Expects row format: (id, status, start_time, end_time, config, name, project_id, sweep_id)
     """
+    if verb == "light":
+        return {
+            "id": row[0],
+            "status": row[1],
+            "name": row[5],
+        }
     return {
         "id": row[0],
         "status": row[1],
