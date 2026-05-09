@@ -32,7 +32,10 @@ Sweep Commands
 
 import click
 from .utils.utils import send_request
-import json
+import yaml
+import subprocess
+import sys
+import os
 
 
 @click.group()
@@ -119,18 +122,16 @@ def run():
 @click.option('--tracker-url', type=str, default='http://localhost:8500')
 @click.option('--project-id', type=int, required=True)
 @click.option('--name', type=str, required=True)
-@click.option('--config_path', type=str, default=None)
+@click.option('--config-path', type=str, required=True)
 @click.option('--sweep-id', type=int, default=None)
-def create(tracker_url: str, project_id: int, name: str, config_path: str | None, sweep_id: int | None):
+def create(tracker_url: str, project_id: int, name: str, config_path: str, sweep_id: int | None):
     """Create a new run."""
-    config = {}
-    if config_path is not None:
-        try:
-            with open(config_path, 'r') as f:
-                config = json.load(f)
-        except Exception as e:
-            click.echo(f"Error loading config from {config_path}: {e}")
-            return
+    try:
+        with open(config_path, 'r') as f:
+            config = yaml.safe_load(f)
+    except Exception as e:
+        click.echo(f"Error loading config from {config_path}: {e}")
+        return
     try:
         response = send_request(tracker_url, "POST", "runs", {"project_id": project_id, "name": name, "config": config, "sweep_id": sweep_id})
     except Exception as e:
@@ -170,6 +171,50 @@ def delete(tracker_url: str, run_id: int):
     click.echo(f"Run deleted: {response}")
 
 
+@run.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--run-id', type=int, required=True)
+def agent(tracker_url: str, run_id: int):
+    """Launch an agent for a run."""
+
+    # get the config for the run
+    try:
+        run = send_request(tracker_url, "GET", f"runs/{run_id}", None)
+    except Exception as e:
+        click.echo(f"Error fetching run details: {e}")
+        return
+
+    script = run.get("config", {}).get("program")
+    if not script:
+        click.echo(f"No program specified in run config for run {run_id}")
+        return
+    
+    parameters = run.get("config", {}).get("parameters", {})
+    # Convert parameters dict to env variables
+    env = os.environ.copy()  # Preserve parent environment
+    env["CONFIG"] = yaml.dump(parameters)  # Pass parameters as YAML string in CONFIG env variable
+
+    # Add run ID and tracker URL to env variables
+    env["RUN_ID"] = str(run_id)
+    env["TRACKER_URL"] = tracker_url
+    
+    
+    try:
+        send_request(tracker_url, "PUT", f"runs/{run_id}/status", {"status": "RUNNING"})
+        proc = subprocess.run([sys.executable, script], env=env)
+        if proc.returncode != 0:
+            click.echo(f"Experiment script exited with code {proc.returncode}")
+            send_request(tracker_url, "PUT", f"runs/{run_id}/status", {"status": "FAILED"})
+        else:
+            click.echo(f"Experiment script completed successfully")
+            send_request(tracker_url, "PUT", f"runs/{run_id}/status", {"status": "FINISHED"})
+    except Exception as e:
+        click.echo(f"Error running experiment script: {e}")
+        return
+
+    click.echo("Run agent launching not implemented yet.")
+
+
 @cli.group()
 def sweep():
     """Manage sweeps."""
@@ -180,8 +225,8 @@ def sweep():
 @click.option('--tracker-url', type=str, default='http://localhost:8500')
 @click.option('--project-id', type=int, required=True)
 @click.option('--name', type=str, required=True)
-@click.option('--config_path', type=str, default=None)
-def create(tracker_url: str, project_id: int, name: str, config_path: str | None):
+@click.option('--config_path', type=str, required=True)
+def create(tracker_url: str, project_id: int, name: str, config_path: str):
     """Create a new sweep."""
     # Not implemented yet - placeholder for future sweep creation logic
     click.echo("Sweep creation not implemented yet.")
