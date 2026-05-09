@@ -82,8 +82,8 @@ def list(tracker_url: str):
 
 @project.command()
 @click.option('--tracker-url', type=str, default='http://localhost:8500')
-@click.argument('project_id')
-def describe(tracker_url: str, project_id: str):
+@click.option('--project-id', type=int, required=True)
+def describe(tracker_url: str, project_id: int):
     """
     Describe a project.
     Returns detailed information about a project, including its ID, name, description, and creation date.
@@ -157,6 +157,22 @@ def list(tracker_url: str, project_id: int | None, status: str | None):
         click.echo(f"Error listing runs: {e}")
         return
     click.echo(f"Runs: {response}")
+
+
+@run.command()
+@click.option('--tracker-url', type=str, default='http://localhost:8500')
+@click.option('--run-id', type=int, required=True)
+def describe(tracker_url: str, run_id: str):
+    """
+    Describe a run.
+    Returns detailed information about a run, including its ID, name, status, config, and timestamps.
+    """
+    try:
+        response = send_request(tracker_url, "GET", f"runs/{run_id}", None)
+    except Exception as e:
+        click.echo(f"Error describing run: {e}")
+        return
+    click.echo(f"Run details: {response}")
 
 
 @run.command()

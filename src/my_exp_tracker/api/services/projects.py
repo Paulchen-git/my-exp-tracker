@@ -61,7 +61,7 @@ def create_project(name: str, description: str) -> dict:
         )
         raise RuntimeError("Failed to create project")
 
-    result = format_project(row)
+    result = format_project(row, verb="full")
     logger.info(
         "create_project: success",
         extra={"project_id": result["id"], "project_name": name},
@@ -86,7 +86,7 @@ def get_project(project_id: int) -> dict | None:
             )
             row = cur.fetchone()
 
-    result = format_project(row) if row else None
+    result = format_project(row, verb="full") if row else None
     logger.debug("get_project", extra={"project_id": project_id, "found": result is not None})
     return result
 
@@ -104,7 +104,7 @@ def list_projects() -> list[dict]:
             )
             rows = cur.fetchall()
 
-    return [format_project(row) for row in rows]
+    return [format_project(row, verb="light") for row in rows]
 
 
 def delete_project(project_id: int) -> bool:

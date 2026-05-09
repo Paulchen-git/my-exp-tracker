@@ -86,7 +86,7 @@ def create_run(
         )
         raise RuntimeError("Failed to create run")
 
-    result = format_run(row)
+    result = format_run(row, verb="full")
     logger.info(
         "create_run",
         extra={"run_id": result["id"], "project_id": project_id, "run_name": name, "status": result["status"]},
@@ -114,7 +114,7 @@ def get_run(run_id: int) -> dict | None:
             )
             row = cur.fetchone()
 
-    return format_run(row) if row else None
+    return format_run(row, verb="full") if row else None
 
 
 def list_runs(project_id: int | None = None, status: str | None = None) -> list[dict]:
@@ -164,7 +164,7 @@ def list_runs(project_id: int | None = None, status: str | None = None) -> list[
                     )
             rows = cur.fetchall()
 
-    return [format_run(row) for row in rows]
+    return [format_run(row, verb="light") for row in rows]
 
 
 def delete_run(run_id: int) -> bool:
