@@ -95,8 +95,11 @@ def run_dummy_experiment(cfg: DummyConfig, tracker: ExperimentTracker | None) ->
                         metric_value=last_loss,
                         step=step,
                     )
-                except Exception:
-                    pass
+                    # Log every 100 steps to avoid too much noise
+                    if step % 100 == 0:
+                        print(f"Step {step}: loss={last_loss:.6f}")
+                except Exception as e:
+                    print(f"Warning: Failed to log metrics: {e}")
     except KeyboardInterrupt:
         print("Experiment interrupted by user.")
 
