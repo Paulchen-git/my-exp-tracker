@@ -28,6 +28,22 @@ services:
     networks:
       - myexp-tracker-network
 
+  myexp-tracker-dashboard:
+    build: ./dashboard
+    container_name: myexp-tracker-dashboard
+    depends_on:
+      myexp-tracker-api:
+        condition: service_started
+      myexp-tracker-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      - API_HOST=myexp-tracker-api
+      - API_PORT=8500
+    networks:
+      - myexp-tracker-network
+
 networks:
   myexp-tracker-network:
     driver: bridge
