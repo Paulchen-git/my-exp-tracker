@@ -440,67 +440,6 @@ pip install -r requirements-dev.txt
 pip install -e .
 ```
 
-### Running Tests
-
-```bash
-pytest tests/
-```
-
-### Code Style
-
-The project uses:
-- **Black** for code formatting
-- **Ruff** for linting
-- **MyPy** for type checking
-
-```bash
-# Format code
-black src/ scripts/
-
-# Lint code
-ruff check src/ scripts/
-
-# Type check
-mypy src/
-```
-
-### Building Docker Images
-
-```bash
-# Build all images
-docker-compose -f src/my_exp_tracker/docker-compose.yml build
-
-# Build specific service
-docker build -t myexp-tracker-api src/my_exp_tracker/api/
-docker build -t myexp-tracker-dashboard src/my_exp_tracker/dashboard/
-```
-
-### Troubleshooting
-
-#### Database Connection Issues
-
-If you see `POSTGRES_PASSWORD` errors:
-1. Ensure `.env` file exists with correct credentials
-2. Verify database is running: `docker-compose ps`
-3. Check logs: `docker-compose logs myexp-tracker-db`
-
-#### API Connection Issues
-
-Verify API is running:
-```bash
-curl http://localhost:8500/health
-```
-
-Should return: `{"status": "ok"}`
-
-#### Dashboard Not Loading
-
-1. Check if API is accessible from dashboard
-2. Verify environment variables are set: `docker-compose config`
-3. Check logs: `docker-compose logs myexp-tracker-dashboard`
-
----
-
 ## Security Considerations
 
 ### For Users
@@ -529,16 +468,6 @@ Should return: `{"status": "ok"}`
 - Any sensitive configuration
 
 Use `.env.example` as a template instead.
-
----
-
-## Performance Tips
-
-- **Batch Metric Logging**: Log multiple metrics together to reduce HTTP requests
-- **Use TimescaleDB Compression**: Enable compression for old metrics to save space
-- **Database Indexing**: The schema includes indexes on commonly queried columns
-- **Regular Backups**: Implement automated backups for production deployments
-- **Monitor Disk Usage**: Time-series data can grow quickly; implement retention policies
 
 ---
 
@@ -571,16 +500,11 @@ For issues, questions, or suggestions:
 
 ## Roadmap
 
-- [ ] Authentication and authorization
 - [ ] Run comparison and visualization
 - [ ] Experiment grouping (sweeps)
-- [ ] Webhook notifications
 - [ ] Data export (CSV, JSON)
-- [ ] Multi-tenant support
 - [ ] Advanced filtering and search
 - [ ] Metric aggregation and statistics
-- [ ] Model versioning
-- [ ] Performance benchmarks
 
 ---
 
