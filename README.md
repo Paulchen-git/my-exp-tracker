@@ -149,10 +149,9 @@ http://tracker.example.com:8080
 ```
 
 The dashboard provides:
-- 📋 Project overview and management
+- 📋 Project overview 
 - 📊 Real-time metric visualization
-- 🗑️ Delete projects and manage runs
-- 📈 Compare experiments across runs
+
 
 ---
 
@@ -160,9 +159,7 @@ The dashboard provides:
 
 ### Prerequisites
 
-- **Docker** and **Docker Compose** (recommended)
-- **Python 3.13+** (if deploying without Docker)
-- **PostgreSQL 18+** with TimescaleDB (if not using Docker)
+- **Docker** and **Docker Compose** 
 
 ### Quick Deploy with Docker Compose
 
@@ -174,7 +171,7 @@ git clone https://github.com/yourusername/my-exp-tracker.git
 cd my-exp-tracker
 
 # Create environment configuration
-cp .env.example .env
+cp .env.example src/my_exp_tracker/.env
 
 # Edit .env to set secure credentials for production
 # nano .env
@@ -213,66 +210,12 @@ DASHBOARD_PORT=8080
 
 ⚠️ **Security**: In production, ensure you set strong credentials and restrict network access.
 
-### Manual Deployment (Without Docker)
-
-If you prefer to deploy without Docker:
-
-#### 1. Set Up PostgreSQL with TimescaleDB
-
-```bash
-# On Ubuntu/Debian
-sudo apt-get install postgresql postgresql-contrib
-sudo -u postgres createdb myexp_tracker_db
-sudo -u postgres psql myexp_tracker_db < src/my_exp_tracker/database/init.sql
-```
-
-#### 2. Install Python Dependencies
-
-```bash
-pip install -r requirements.txt
-pip install -r requirements-dev.txt  # Optional: for development
-```
-
-#### 3. Set Environment Variables
-
-```bash
-export POSTGRES_USER=postgres
-export POSTGRES_PASSWORD=your_password
-export POSTGRES_DB=myexp_tracker_db
-export POSTGRES_HOST=localhost
-export POSTGRES_PORT=5432
-```
-
-#### 4. Run the API Server
-
-```bash
-cd src/my_exp_tracker
-python -m flask --app api/app.py run --port 8500
-```
-
-#### 5. Run the Dashboard (in another terminal)
-
-```bash
-cd src/my_exp_tracker/dashboard
-python -m flask --app app.py run --port 8080
-```
-
-### Production Deployment Checklist
-
-- [ ] Set strong database credentials in `.env`
-- [ ] Use a reverse proxy (nginx/Apache) with HTTPS
-- [ ] Configure firewall rules to restrict access
-- [ ] Set up regular database backups
-- [ ] Monitor logs and set up alerts
-- [ ] Use secrets management for sensitive data
-- [ ] Enable PostgreSQL authentication (don't use default credentials)
-- [ ] Consider using a managed database service (AWS RDS, Azure Database, etc.)
-
----
 
 ## Usage Examples
 
 ### Example 1: Training a Neural Network with Tracking
+
+WARNING : to log metrics the run need to be created before (via CLI) and a run should belong to a project so you also need to create a project (via CLI). See the CLI section
 
 ```python
 import os
@@ -320,10 +263,10 @@ track run create \
   --tracker-url http://localhost:8500 \
   --project-id 1 \
   --name "Experiment with Config" \
-  --config "lr=0.001,batch_size=32,optimizer=adam"
+  --config-path configs/run.yaml
 ```
 
-### Example 3: Batch Experiments
+### Example 3: Batch Experiments (SWEEP will arrive soon to replace bash scripts)
 
 ```bash
 #!/bin/bash
