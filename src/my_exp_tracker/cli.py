@@ -99,8 +99,8 @@ def describe(tracker_url: str, project_id: int):
 
 @project.command()
 @click.option('--tracker-url', type=str, default='http://localhost:8500')
-@click.argument('project_id')
-def delete(tracker_url: str, project_id: str):  
+@click.option('--project-id', type=int, required=True)
+def delete(tracker_url: str, project_id: int):  
     """
     Delete a project.
     Deletes a project by its ID. This action is irreversible and will also delete all associated runs and sweeps.
