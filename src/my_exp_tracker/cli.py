@@ -229,12 +229,9 @@ def agent(tracker_url: str, run_id: int):
         click.echo(f"Error running experiment script: {e}")
         return
 
-    click.echo("Run agent launching not implemented yet.")
-
-
 @cli.group()
 def sweep():
-    """Manage sweeps."""
+    """Manage sweeps.(NOT IMPLEMENTED YET)"""
     pass
 
 
@@ -244,7 +241,7 @@ def sweep():
 @click.option('--name', type=str, required=True)
 @click.option('--config_path', type=str, required=True)
 def create(tracker_url: str, project_id: int, name: str, config_path: str):
-    """Create a new sweep."""
+    """Create a new sweep.(NOT IMPLEMENTED YET)"""
     # Not implemented yet - placeholder for future sweep creation logic
     click.echo("Sweep creation not implemented yet.")
 
@@ -254,7 +251,7 @@ def create(tracker_url: str, project_id: int, name: str, config_path: str):
 @click.option('--project-id', type=int, default=None)
 def list(tracker_url: str, project_id: int | None):
     """
-    List sweeps.
+    List sweeps.(NOT IMPLEMENTED YET)
 
     Optionally filter by project ID. Returns a list of sweeps with their IDs, names, and creation dates.
     """
@@ -265,7 +262,7 @@ def list(tracker_url: str, project_id: int | None):
 @click.option('--tracker-url', type=str, default='http://localhost:8500')
 @click.option('--sweep-id', type=int, required=True)
 def delete(tracker_url: str, sweep_id: int):
-    """Delete a sweep."""
+    """Delete a sweep.(NOT IMPLEMENTED YET)"""
     # Not implemented yet - placeholder for future sweep deletion logic
     click.echo("Sweep deletion not implemented yet.")
 
