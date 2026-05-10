@@ -29,7 +29,7 @@ services:
       - "127.0.0.1:${API_PORT:-8500}:8500"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Error: POSTGRES_PASSWORD not set}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Error: POSTGRES_PASSWORD not set}"
       POSTGRES_DB: ${POSTGRES_DB:-my-exp-tracker-db}
       POSTGRES_HOST: ${POSTGRES_HOST:-my-exp-tracker-db}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
@@ -37,18 +37,12 @@ services:
     networks:
       - my-exp-tracker-network
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8500/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+
 
   my-exp-tracker-dashboard:
     build: ./dashboard
-    container_name: my- exp-tracker-dashboard
+    container_name: my-exp-tracker-dashboard
     depends_on:
-      my-exp-tracker-api:
-        condition: service_healthy
       my-exp-tracker-db:
         condition: service_healthy
     ports:
@@ -60,11 +54,6 @@ services:
     networks:
       - my-exp-tracker-network
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
 networks:
   my-exp-tracker-network:
