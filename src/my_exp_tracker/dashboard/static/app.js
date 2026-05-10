@@ -9,13 +9,6 @@ const state = {
   activeRunStatus: null,
   activeRunStartTime: null,
   series: {},       // { metricName: [{step, value, timestamp}, ...] }
-  sweeps: [],
-  sweepsByProject: new Map(),
-  activeSweepId: null,
-  activeSweepStatus: null,
-  activeSweepStartTime: null,
-  sweepSeriesByRun: {},
-  sweepRuns: [],
   _durTicker: null,
   _activeFetchInFlight: false,
   _selectFetchInFlight: false,
@@ -26,7 +19,6 @@ const state = {
 
 const RUNS_POLL_MS = 1500;
 const ACTIVE_RUN_POLL_MS = 100;
-const ACTIVE_SWEEP_POLL_MS = 1500;
 const THEME_STORAGE_KEY = 'myexp_tracker.dashboard.theme';
 
 function cssVar(name, fallback) {
@@ -120,12 +112,6 @@ function _pulse(el, cls = 'is-updating') {
   requestAnimationFrame(() => el.classList.add(cls));
 }
 
-function _requestByKind(kind, id) {
-  return kind === 'sweep'
-    ? fetch(`/api/sweeps/${id}`, { cache: 'no-store' })
-    : fetch(`/api/runs/${id}`, { cache: 'no-store' });
-}
-
 // ─── Plotly theme ───────────────────────────────
 
 const PCONFIG = { responsive: true, displayModeBar: false };
@@ -213,41 +199,6 @@ function normalizeSeriesFromRunMetrics(metricsByName = {}) {
   return series;
 }
 
-function normalizeSeriesByRun(metricsByRun = {}) {
-  const seriesByRun = {};
-  for (const [runId, metricsByName] of Object.entries(metricsByRun)) {
-    const series = {};
-    for (const [metricName, metricData] of Object.entries(metricsByName || {})) {
-      if (Array.isArray(metricData)) {
-        series[metricName] = metricData.map(point => ({
-          step: point.step,
-          value: point.value,
-          timestamp: point.timestamp ?? null,
-        }));
-        continue;
-      }
-
-      const steps = metricData.steps || [];
-      const values = metricData.values || [];
-      const timestamps = metricData.timestamps || [];
-      const points = [];
-
-      for (let i = 0; i < steps.length; i += 1) {
-        points.push({
-          step: steps[i],
-          value: values[i],
-          timestamp: timestamps[i] ?? null,
-        });
-      }
-
-      series[metricName] = points;
-    }
-
-    seriesByRun[runId] = series;
-  }
-  return seriesByRun;
-}
-
 function maxStepFromSeries(series) {
   let max = 0;
   for (const data of Object.values(series)) {
@@ -260,18 +211,6 @@ function maxStepFromSeries(series) {
 
 function shouldShowCharts(series) {
   return maxStepFromSeries(series) > 0;
-}
-
-function sweepMetricNames(seriesByRun = {}) {
-  const names = new Set();
-  for (const runSeries of Object.values(seriesByRun)) {
-    for (const name of Object.keys(runSeries || {})) names.add(name);
-  }
-  return [...names];
-}
-
-function sweepHasMetrics(seriesByRun = {}) {
-  return sweepMetricNames(seriesByRun).length > 0;
 }
 
 // group metric names by base label (after last /)
@@ -319,23 +258,6 @@ function traces(names) {
   return names.map(seriesTrace);
 }
 
-function sweepTraces(metricName, runs) {
-  return runs.flatMap(run => {
-    const runSeries = state.sweepSeriesByRun[String(run.id)] || {};
-    const data = runSeries[metricName] || [];
-    if (!data.length) return [];
-    return [{
-      x: data.map(p => p.step),
-      y: data.map(p => p.value),
-      name: `run_id ${run.id}`,
-      type: 'scatter',
-      mode: 'lines+markers',
-      line:   { color: runColor(run.id), width: 2, shape: 'spline', smoothing: 0.7 },
-      marker: { color: runColor(run.id), size: 3 },
-    }];
-  });
-}
-
 function mountChart(group, names) {
   const el = document.getElementById(`chart-${group}`);
   if (el) Plotly.newPlot(el, traces(names), buildLayout(), PCONFIG);
@@ -344,16 +266,6 @@ function mountChart(group, names) {
 function updateChart(group, names) {
   const el = document.getElementById(`chart-${group}`);
   if (el) Plotly.react(el, traces(names), buildLayout(), PCONFIG);
-}
-
-function mountSweepChart(metricName, runs) {
-  const el = document.getElementById(`chart-${metricName}`);
-  if (el) Plotly.newPlot(el, sweepTraces(metricName, runs), buildLayout(), PCONFIG);
-}
-
-function updateSweepChart(metricName, runs) {
-  const el = document.getElementById(`chart-${metricName}`);
-  if (el) Plotly.react(el, sweepTraces(metricName, runs), buildLayout(), PCONFIG);
 }
 
 // ─── Collapse/Expand helpers ──────────────────────
@@ -474,114 +386,6 @@ function renderDetail(run) {
   }
 }
 
-function renderSweepNoMetrics(status) {
-  return `
-    <div class="section">
-      <div class="section-title">Charts</div>
-      <div class="no-items">${status === 'RUNNING' ? '⌛ Waiting for sweep runs to log metrics…' : 'No run metrics available for this sweep yet.'}</div>
-    </div>`;
-}
-
-function renderSweepChartsSection(seriesByRun) {
-  const metricNames = sweepMetricNames(seriesByRun);
-  if (!metricNames.length) return '';
-
-  return `
-    <div class="section" data-section="charts">
-      <div class="section-title" onclick="toggleSection('charts')">
-        <span class="collapse-btn" aria-label="Toggle charts">▼</span>
-        Charts
-      </div>
-      <div class="section-content" ${state.collapsedSections.has('charts') ? 'style="display:none"' : ''}>
-        <div class="charts-grid" id="charts-grid">
-          ${metricNames.map(metricName => `
-            <div class="chart-card">
-              <div class="chart-title">${esc(metricName)}</div>
-              <div class="chart-wrap" id="chart-${esc(metricName)}"></div>
-            </div>`).join('')}
-        </div>
-      </div>
-    </div>`;
-}
-
-function renderSweepRunsSection(runs) {
-  if (!runs.length) {
-    return `
-      <div class="section" data-section="sweep-runs">
-        <div class="section-title" onclick="toggleSection('sweep-runs')">
-          <span class="collapse-btn" aria-label="Toggle runs">▼</span>
-          Runs
-        </div>
-        <div class="section-content">
-          <div class="no-items">No runs have been attached to this sweep yet.</div>
-        </div>
-      </div>`;
-  }
-
-  return `
-    <div class="section" data-section="sweep-runs">
-      <div class="section-title" onclick="toggleSection('sweep-runs')">
-        <span class="collapse-btn" aria-label="Toggle runs">▼</span>
-        Runs
-      </div>
-      <div class="section-content" ${state.collapsedSections.has('sweep-runs') ? 'style="display:none"' : ''}>
-        <div class="sweep-runs-list">
-          ${runs.map(run => `
-            <div class="run-card${run.id === state.activeRunId ? ' active' : ''}" data-kind="run" data-id="${run.id}" onclick="selectRun(${run.id})">
-              <div class="run-card-name" title="${esc(run.name)}">${esc(run.name)}</div>
-              <div class="run-card-meta">
-                ${badge(run.status)}
-                <span class="run-card-steps">step&nbsp;${run.max_step}</span>
-              </div>
-              <div class="run-card-time">${fmtDate(run.start_time)} · ${fmtDur(run.start_time, run.end_time)}</div>
-            </div>`).join('')}
-        </div>
-      </div>
-    </div>`;
-}
-
-function renderSweepDetail(sweep) {
-  const hasMetrics = sweepHasMetrics(state.sweepSeriesByRun);
-  const runCount = state.sweepRuns.length;
-
-  document.getElementById('main').innerHTML = `
-    <div class="run-detail sweep-detail" id="sweep-detail">
-      <div class="run-header">
-        <div class="run-title-row">
-          <h1 class="run-name">${esc(sweep.name)}</h1>
-          <span id="sweep-badge">${badge(sweep.status)}</span>
-          ${sweep.status === 'RUNNING' ? '<span class="live-badge" id="live-badge"><span class="live-dot"></span>Live</span>' : ''}
-        </div>
-        <div class="run-meta-row">
-          <span>▶ ${fmtDate(sweep.created_at)}</span>
-          <span>⚙ ${esc(sweep.method || 'grid')}</span>
-          <span>${runCount} run${runCount === 1 ? '' : 's'}</span>
-          <span class="run-id">sweep #${sweep.id}</span>
-        </div>
-      </div>
-
-      <div id="sweep-metrics-section">
-        ${hasMetrics ? renderSweepChartsSection(state.sweepSeriesByRun) : renderSweepNoMetrics(sweep.status)}
-      </div>
-
-      ${renderSweepRunsSection(state.sweepRuns)}
-
-      ${renderConfigSectionFor('sweep', sweep.id, sweep.config)}
-    </div>`;
-
-  if (hasMetrics) {
-    for (const metricName of sweepMetricNames(state.sweepSeriesByRun)) {
-      mountSweepChart(metricName, state.sweepRuns);
-    }
-  }
-
-  if (sweep.status === 'RUNNING') {
-    _startDurTicker(sweep.created_at);
-  } else {
-    _stopDurTicker();
-  }
-}
-
 function highlightJson(obj) {
   const json = JSON.stringify(obj, null, 2);
   return json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -601,7 +405,7 @@ function renderConfigSection(config) {
       <div class="section-title" onclick="toggleSection('config')">
         <span class="collapse-btn" aria-label="Toggle configuration">▼</span>
         Configuration
-        <button class="copy-btn" onclick="copyConfig('run', ${runId}); event.stopPropagation();" title="Copy JSON">Copy</button>
+        <button class="copy-btn" onclick="copyConfig(${runId}); event.stopPropagation();" title="Copy JSON">Copy</button>
       </div>
       <div class="section-content" ${state.collapsedSections.has('config') ? 'style="display:none"' : ''}>
         <pre class="config-json">${highlightJson(config)}</pre>
@@ -609,25 +413,8 @@ function renderConfigSection(config) {
     </div>`;
 }
 
-function renderConfigSectionFor(kind, id, config) {
-  if (!config || !Object.keys(config).length) return '';
-  return `
-    <div class="section" data-section="config">
-      <div class="section-title" onclick="toggleSection('config')">
-        <span class="collapse-btn" aria-label="Toggle configuration">▼</span>
-        Configuration
-        <button class="copy-btn" onclick="copyConfig('${kind}', ${id}); event.stopPropagation();" title="Copy JSON">Copy</button>
-      </div>
-      <div class="section-content" ${state.collapsedSections.has('config') ? 'style="display:none"' : ''}>
-        <pre class="config-json">${highlightJson(config)}</pre>
-      </div>
-    </div>`;
-}
-
-function copyConfig(kind, itemId) {
-  const source = kind === 'sweep'
-    ? state.sweeps.find(item => item.id === itemId)
-    : state.runs.find(item => item.id === itemId);
+function copyConfig(runId) {
+  const source = state.runs.find(item => item.id === runId);
   if (!source?.config) return;
   const text = JSON.stringify(source.config, null, 2);
   const done = () => {
@@ -659,12 +446,6 @@ async function fetchProjects() {
   return await res.json();
 }
 
-async function fetchSweeps() {
-  const res = await fetch('/api/sweeps', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.json();
-}
-
 function _rebuildRunsByProject() {
   const grouped = new Map();
   for (const run of state.runs) {
@@ -673,16 +454,6 @@ function _rebuildRunsByProject() {
     grouped.get(run.project_id).push(run);
   }
   state.runsByProject = grouped;
-}
-
-function _rebuildSweepsByProject() {
-  const grouped = new Map();
-  for (const sweep of state.sweeps) {
-    if (!sweep.project_id) continue;
-    if (!grouped.has(sweep.project_id)) grouped.set(sweep.project_id, []);
-    grouped.get(sweep.project_id).push(sweep);
-  }
-  state.sweepsByProject = grouped;
 }
 
 function getExperimentsForActiveProject() {
@@ -725,14 +496,12 @@ function renderProjectsSidebar() {
   const prevScroll = el.scrollTop;
   el.innerHTML = projects.map(project => {
     const projectRuns = state.runsByProject.get(project.id) || [];
-    const projectSweeps = state.sweepsByProject.get(project.id) || [];
     const runningCount = projectRuns.filter(r => r.status === 'RUNNING').length;
     return `
       <div class="project-card" data-project-id="${project.id}" onclick="selectProject(${project.id})">
         <div class="project-card-name" title="${esc(project.name)}">${esc(project.name)}</div>
         <div class="project-card-meta">
-          <span>${projectRuns.length + projectSweeps.length} experiment${projectRuns.length + projectSweeps.length === 1 ? '' : 's'}</span>
-          <span>${projectSweeps.length} sweep${projectSweeps.length === 1 ? '' : 's'}</span>
+          <span>${projectRuns.length} experiment${projectRuns.length === 1 ? '' : 's'}</span>
           <span>${runningCount} running</span>
         </div>
       </div>`;
@@ -775,7 +544,6 @@ function renderSidebar() {
 function showProjectsList() {
   state.activeProjectId = null;
   state.activeRunId = null;
-  state.activeSweepId = null;
   renderSidebar();
   _stopDurTicker();
   document.getElementById('main').innerHTML = '<div class="placeholder-msg">Select a project from the sidebar</div>';
@@ -788,19 +556,14 @@ function selectProject(projectId) {
   const visibleExperiments = getExperimentsForActiveProject();
   if (!visibleExperiments.length) {
     state.activeRunId = null;
-    state.activeSweepId = null;
     _stopDurTicker();
     document.getElementById('main').innerHTML = '<div class="placeholder-msg">No experiments for this project</div>';
     return;
   }
 
-  const selectedStillVisible = visibleExperiments.some(item => (item.kind === 'run' && item.id === state.activeRunId) || (item.kind === 'sweep' && item.id === state.activeSweepId));
+  const selectedStillVisible = visibleExperiments.some(item => item.id === state.activeRunId);
   if (!selectedStillVisible) {
-    if (visibleExperiments[0].kind === 'sweep') {
-      selectSweep(visibleExperiments[0].id);
-    } else {
-      selectRun(visibleExperiments[0].id);
-    }
+    selectRun(visibleExperiments[0].id);
   }
 }
 
@@ -890,41 +653,6 @@ async function refreshActiveRun() {
   }
 }
 
-async function refreshActiveSweep() {
-  if (state._activeFetchInFlight || state._selectFetchInFlight) return;
-  if (!state.activeSweepId) return;
-  if (state.activeSweepStatus && state.activeSweepStatus !== 'RUNNING') return;
-
-  state._activeFetchInFlight = true;
-  try {
-    const sweepId = state.activeSweepId;
-    const res = await fetch(`/api/sweeps/${sweepId}`, { cache: 'no-store' });
-    if (!res.ok) {
-      setConnState(false);
-      return;
-    }
-    setConnState(true);
-
-    const payload = await res.json();
-    if (state.activeSweepId !== sweepId) return;
-
-    state.activeSweepStatus = payload.sweep.status;
-    state.activeSweepStartTime = payload.sweep.created_at;
-    state.sweepRuns = payload.runs || [];
-    state.sweepSeriesByRun = normalizeSeriesByRun(payload.metrics_by_run || {});
-
-    const detail = document.getElementById('sweep-detail');
-    if (detail) {
-      renderSweepDetail(payload.sweep);
-    }
-  } catch (e) {
-    console.error('Sweep state fetch failed:', e);
-    setConnState(false);
-  } finally {
-    state._activeFetchInFlight = false;
-  }
-}
-
 // ─── Select a run ────────────────────────────────
 
 async function selectRun(runId) {
@@ -932,21 +660,15 @@ async function selectRun(runId) {
   state._selectFetchInFlight = true;
   _stopDurTicker();
   state.activeRunId       = runId;
-  state.activeSweepId     = null;
   state.activeRunStatus   = null;
   state.activeRunStartTime = null;
-  state.activeSweepStatus  = null;
-  state.activeSweepStartTime = null;
   state.series            = {};
-  state.sweepRuns         = [];
-  state.sweepSeriesByRun  = {};
 
   document.querySelectorAll('.run-card').forEach(el => {
     const kind = el.dataset.kind || 'run';
     const active = kind === 'run' && parseInt(el.dataset.id, 10) === runId;
     el.classList.toggle('active', active);
   });
-  document.querySelectorAll('.sweep-card').forEach(el => el.classList.remove('active'));
 
   document.getElementById('main').innerHTML = '<div class="loading">Loading…</div>';
 
@@ -970,60 +692,10 @@ async function selectRun(runId) {
   }
 }
 
-async function selectSweep(sweepId) {
-  if (state._selectFetchInFlight) return;
-  state._selectFetchInFlight = true;
-  _stopDurTicker();
-  state.activeSweepId     = sweepId;
-  state.activeRunId       = null;
-  state.activeSweepStatus  = null;
-  state.activeSweepStartTime = null;
-  state.activeRunStatus   = null;
-  state.activeRunStartTime = null;
-  state.series            = {};
-  state.sweepRuns         = [];
-  state.sweepSeriesByRun  = {};
-
-  document.querySelectorAll('.run-card, .sweep-card').forEach(el => {
-    const kind = el.dataset.kind || 'run';
-    const id = parseInt(el.dataset.id, 10);
-    const active = kind === 'sweep' && id === sweepId;
-    el.classList.toggle('active', active);
-  });
-
-  document.getElementById('main').innerHTML = '<div class="loading">Loading…</div>';
-
-  try {
-    const res = await fetch(`/api/sweeps/${sweepId}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const payload = await res.json();
-
-    if (state.activeSweepId !== sweepId) return;
-
-    state.sweepRuns = payload.runs || [];
-    state.sweepSeriesByRun = normalizeSeriesByRun(payload.metrics_by_run || {});
-    state.activeSweepStatus = payload.sweep.status;
-    state.activeSweepStartTime = payload.sweep.created_at;
-
-    renderSweepDetail(payload.sweep);
-  } catch (e) {
-    if (state.activeSweepId !== sweepId) return;
-    document.getElementById('main').innerHTML = `<div class="error-msg">Failed to load sweep: ${esc(e.message)}</div>`;
-  } finally {
-    state._selectFetchInFlight = false;
-  }
-}
-
 function _runsChanged(next) {
   if (next.length !== state.runs.length) return true;
   const cur = new Map(state.runs.map(r => [r.id, `${r.status}|${r.max_step}|${r.project_id}`]));
   return next.some(r => cur.get(r.id) !== `${r.status}|${r.max_step}|${r.project_id}`);
-}
-
-function _sweepsChanged(next) {
-  if (next.length !== state.sweeps.length) return true;
-  const cur = new Map(state.sweeps.map(s => [s.id, `${s.status}|${s.run_count || 0}|${s.latest_run_time || ''}|${s.project_id}`]));
-  return next.some(s => cur.get(s.id) !== `${s.status}|${s.run_count || 0}|${s.latest_run_time || ''}|${s.project_id}`);
 }
 
 function _projectsChanged(next) {
@@ -1123,5 +795,4 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   setInterval(loadRuns, RUNS_POLL_MS);
   setInterval(refreshActiveRun, ACTIVE_RUN_POLL_MS);
-  setInterval(refreshActiveSweep, ACTIVE_SWEEP_POLL_MS);
 });
