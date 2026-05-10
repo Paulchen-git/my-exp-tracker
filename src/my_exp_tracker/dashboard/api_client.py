@@ -80,20 +80,3 @@ class APIClient:
     def get_metrics(self, run_id: int) -> dict[str, Any]:
         """Get all metrics for a run."""
         return self._request("GET", f"/metrics/{run_id}")
-
-    def add_metrics(self, run_id: int, metrics: list[dict[str, Any]]) -> dict[str, Any]:
-        """Add metrics to a run."""
-        return self._request("POST", "/metrics", json={"run_id": run_id, "metrics": metrics})
-
-    # Models
-    def get_models(self, run_id: int) -> dict[str, Any]:
-        """Get models for a run."""
-        return self._request("GET", f"/models/{run_id}")
-
-    def get_latest_model(self) -> dict[str, Any]:
-        """Get the latest model."""
-        return self._request("GET", "/models/latest")
-
-    def add_model(self, run_id: int, model_name: str, path: str) -> dict[str, Any]:
-        """Add a model to a run."""
-        return self._request("POST", "/models", json={"run_id": run_id, "model_name": model_name, "path": path})
