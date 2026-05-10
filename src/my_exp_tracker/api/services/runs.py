@@ -117,12 +117,13 @@ def get_run(run_id: int) -> dict | None:
     return format_run(row, verb="full") if row else None
 
 
-def list_runs(project_id: int | None = None, status: str | None = None) -> list[dict]:
+def list_runs(project_id: int | None = None, status: str | None = None, verb: str = "light") -> list[dict]:
     """List runs, optionally filtered by project and status.
 
     Args:
         project_id: Optional project ID to filter by.
         status: Optional status to filter by.
+        verb: Response format ("light" or "full"). Defaults to "light".
 
     Returns:
         List of run response dicts.
@@ -164,7 +165,7 @@ def list_runs(project_id: int | None = None, status: str | None = None) -> list[
                     )
             rows = cur.fetchall()
 
-    return [format_run(row, verb="light") for row in rows]
+    return [format_run(row, verb=verb) for row in rows]
 
 
 def delete_run(run_id: int) -> bool:

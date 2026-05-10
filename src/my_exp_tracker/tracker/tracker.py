@@ -50,11 +50,12 @@ class ExperimentTracker:
             send_request(
                 self.tracker_url,
                 "POST",
-                f"runs/{self.run_id}/metrics",
+                f"metrics",
                 {
-                    "name": metric_name,
+                    "metric_name": metric_name,
                     "value": metric_value,
                     "step": step,
+                    "run_id": self.run_id,
                 },
             )
         except Exception as e:
