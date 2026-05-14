@@ -1,6 +1,7 @@
 """Dashboard for experiment tracking - communicates with API."""
 
 import logging
+import os
 from typing import Any
 
 import requests
@@ -15,8 +16,9 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
-# Initialize API client
-api_client = APIClient()
+# Initialize API client with authentication token
+api_token = os.environ.get("API_TOKEN")
+api_client = APIClient(api_token=api_token)
 
 
 
