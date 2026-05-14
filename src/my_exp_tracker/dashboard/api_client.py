@@ -9,11 +9,12 @@ import requests
 class APIClient:
     """Client for making HTTP requests to the experiment tracker API."""
 
-    def __init__(self, base_url: str | None = None):
+    def __init__(self, base_url: str | None = None, api_token: str | None = None):
         """Initialize the API client.
 
         Args:
             base_url: Base URL for the API. Defaults to API service hostname from environment.
+            api_token: Authentication token for the API. Defaults to API_TOKEN from environment.
         """
         if base_url is None:
             api_host = os.environ.get("API_HOST", "localhost")
@@ -21,6 +22,7 @@ class APIClient:
             base_url = f"http://{api_host}:{api_port}"
 
         self.base_url = base_url.rstrip("/")
+        self.api_token = api_token or os.environ.get("API_TOKEN")
 
     def _request(self, method: str, endpoint: str, **kwargs: Any) -> Any:
         """Make an HTTP request to the API.
@@ -37,7 +39,13 @@ class APIClient:
             requests.HTTPError: If the response status code indicates an error.
         """
         url = f"{self.base_url}{endpoint}"
-        response = requests.request(method, url, **kwargs)
+        
+        # Add authentication header if token is available
+        headers = kwargs.pop("headers", {})
+        if self.api_token:
+            headers["Authorization"] = f"Bearer {self.api_token}"
+        
+        response = requests.request(method, url, headers=headers, **kwargs)
         response.raise_for_status()
         return response.json()
 
