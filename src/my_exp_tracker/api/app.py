@@ -18,6 +18,7 @@ Error handling:
 from __future__ import annotations
 
 import logging
+import os
 
 # Database layer
 from db.connection import get_connection, get_cursor
@@ -32,12 +33,43 @@ from services import projects, runs, metrics
 from validation.projects import ValidationError, validate_create_project
 from validation.runs import validate_create_run
 from validation.metrics import validate_metric_payload
+from validation.auth import AuthenticationError, extract_token
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+
+# Get API token from environment
+API_TOKEN = os.getenv("API_TOKEN")
+if not API_TOKEN:
+    raise ValueError("API_TOKEN environment variable is not set")
+
+
+# ─── Authentication Middleware ──────────────────────────
+
+
+@app.before_request
+def authenticate_request() -> ResponseReturnValue | None:
+    """Validate API token for all endpoints except /health.
+
+    Returns:
+        401 Unauthorized if token is missing or invalid.
+        None if authentication succeeds.
+    """
+    # Allow health check without authentication
+    if request.path == "/health":
+        return None
+
+    try:
+        token = extract_token(request.headers.get("Authorization"))
+        if token != API_TOKEN:
+            return jsonify({"error": "Invalid API token"}), 401
+    except AuthenticationError as e:
+        return jsonify({"error": str(e)}), 401
+
+    return None
 
 
 # ─── Health & Status ─────────────────────────────────────
