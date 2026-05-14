@@ -33,6 +33,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-my-exp-tracker-db}
       POSTGRES_HOST: ${POSTGRES_HOST:-my-exp-tracker-db}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      API_TOKEN: "${API_TOKEN:?Error: API_TOKEN not set. Set a password for API access.}"
       FLASK_ENV: production
     networks:
       - my-exp-tracker-network

@@ -84,7 +84,8 @@ from my_exp_tracker import ExperimentTracker
 # Tip: Get RUN_ID from the web dashboard after creating a new run
 tracker = ExperimentTracker(
     tracker_url="http://tracker.example.com:8500",
-    run_id=123  # Your run ID
+    run_id=123,  # Your run ID
+    api_token="your-secret-token"  # Required for authentication
 )
 
 # Log metrics during training
@@ -110,11 +111,12 @@ Manage experiments from the command line:
 
 ```bash
 # List all projects
-track project list --tracker-url http://tracker.example.com:8500
+track project list --tracker-url http://tracker.example.com:8500 --api-token your-secret-token
 
 # Create a new project
 track project create \
   --tracker-url http://tracker.example.com:8500 \
+  --api-token your-secret-token \
   --name "My Cool Experiment" \
   --description "Testing new architecture"
 
@@ -129,16 +131,20 @@ track run create \
 track run list --tracker-url http://tracker.example.com:8500 --project-id 1
 ```
 
-#### Setting Default Tracker URL
+#### Setting Default Tracker URL and API Token
 
-To avoid passing `--tracker-url` every time, set an environment variable:
+To avoid passing `--tracker-url` and `--api-token` every time, set environment variables:
 
 ```bash
 export TRACKER_URL=http://tracker.example.com:8500
+export API_TOKEN=your-secret-token
 
-# Now you can omit the --tracker-url flag
+# Now you can omit the flags
 track project list
+track project create --name "My Project"
 ```
+
+Or create a `.env` file in your project directory with these variables, and they'll be loaded automatically.
 
 #### Web Dashboard
 
@@ -174,7 +180,9 @@ cd my-exp-tracker
 cp .env.example src/my_exp_tracker/.env
 
 # Edit .env to set secure credentials for production
-# nano .env
+# ⚠️ IMPORTANT: Change API_TOKEN to a strong, randomly generated value
+# Generate: openssl rand -base64 32
+nano .env
 
 # Start all services
 docker-compose -f src/my_exp_tracker/docker-compose.yml up -d
@@ -204,11 +212,23 @@ POSTGRES_PORT=5432
 API_HOST=myexp-tracker-api
 API_PORT=8500
 
+# API Authentication Token (Bearer token)
+# ⚠️ REQUIRED: Set to a strong, random value
+# Generate: openssl rand -base64 32
+API_TOKEN=your_strong_random_secret_token_here
+
+# Tracker URL
+TRACKER_URL=http://localhost:8500
+
 # Dashboard Configuration
 DASHBOARD_PORT=8080
 ```
 
-⚠️ **Security**: In production, ensure you set strong credentials and restrict network access.
+⚠️ **Security**: In production, ensure you set:
+- A strong `API_TOKEN` (20+ characters, randomly generated)
+- A strong `POSTGRES_PASSWORD`
+- Use HTTPS instead of HTTP
+- Restrict network access with a firewall or reverse proxy
 
 
 ## Usage Examples
@@ -226,9 +246,10 @@ from my_exp_tracker import ExperimentTracker
 # Get configuration from environment
 TRACKER_URL = os.environ.get("TRACKER_URL", "http://localhost:8500")
 RUN_ID = int(os.environ.get("RUN_ID", "1"))
+API_TOKEN = os.environ.get("API_TOKEN")  # Retrieved automatically from .env
 
 # Initialize tracker
-tracker = ExperimentTracker(tracker_url=TRACKER_URL, run_id=RUN_ID)
+tracker = ExperimentTracker(tracker_url=TRACKER_URL, run_id=RUN_ID, api_token=API_TOKEN)
 
 # Your training loop
 model = nn.Linear(10, 1)
@@ -320,7 +341,18 @@ for metric_name, metric_value in metrics.items():
 
 ### Authentication
 
-Currently, the API does not require authentication. In production, consider adding API keys or OAuth2.
+**All API endpoints (except `/health`) require a Bearer token for authentication.**
+
+The API uses Bearer token authentication via the `Authorization` header:
+
+```
+Authorization: Bearer YOUR_API_TOKEN
+```
+
+The `API_TOKEN` is set in your `.env` file and should be a strong, randomly generated secret. Clients must provide this token with every request, or they will receive a `401 Unauthorized` response.
+
+**Public Endpoints** (no authentication required):
+- `GET /health` - Health check for monitoring
 
 ### Endpoints
 
@@ -346,23 +378,32 @@ Currently, the API does not require authentication. In production, consider addi
 ### Example API Requests
 
 ```bash
-# Create a project
+# Set your API token
+API_TOKEN="your-secret-token"
+
+# Health check (no auth required)
+curl http://localhost:8500/health
+
+# Create a project (requires auth)
 curl -X POST http://localhost:8500/projects \
+  -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name": "My Project", "description": "ML Experiments"}'
 
-# Create a run
+# Create a run (requires auth)
 curl -X POST http://localhost:8500/runs \
+  -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"project_id": 1, "name": "Run 1", "config": "lr=0.001"}'
 
-# Log a metric
+# Log a metric (requires auth)
 curl -X POST http://localhost:8500/metrics \
+  -H "Authorization: Bearer $API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"run_id": 1, "metric_name": "train/loss", "value": 0.45, "step": 100}'
 
-# Get metrics for a run
-curl http://localhost:8500/metrics/1
+# Get metrics for a run (requires auth)
+curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8500/metrics/1
 ```
 
 ---
